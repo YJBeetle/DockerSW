@@ -915,17 +915,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -Eeuo pipefail
-          fixture_zip="${RUNNER_TEMP}/swcli-properties-42089485924.zip"
-          gh api repos/YJBeetle/SWCLI/actions/artifacts/13448106095/zip > "${fixture_zip}"
-          echo "685ca373612c263c3a4cc2431a354eecb0ee60cabe932070ccdf668c583c1681  ${fixture_zip}" | sha256sum -c -
+          # Original Windows native artifact from the pinned SWCLI v0.2.6 tag run.
+          fixture_zip="${RUNNER_TEMP}/swcli-properties-46104347208.zip"
+          gh api repos/YJBeetle/SWCLI/actions/artifacts/15249493604/zip > "${fixture_zip}"
+          echo "c0ef31f17c22d683482c075d56051f452f71346c3fec0f9a8c14bf71866a3bf0  ${fixture_zip}" | sha256sum -c -
           python3 - "${fixture_zip}" "${RUNNER_TEMP}/swcli-export-smoke/properties-input" <<'PYFIXTURE'
           import hashlib
           import pathlib
           import sys
           import zipfile
           expected = {
-              "properties.SLDPRT": "c3fb3aa8a4864c4f5fdcf154447bc9037b3c217a6afa4cc9bc2b92b527d6a2dd",
-              "properties.SLDASM": "2b228565a7be95f91a62b1b88605c47a491baf55a93319cee8c5bc356787f4a5",
+              "properties.SLDPRT": "6f9afc47d844510cba6d4075a541c8c9552e14f7aab597d80306ddc103758153",
+              "properties.SLDASM": "73a5ab77d05cb4a64089a1d2758cef4f7ddd89833c4a804f1a69b020d33ad73d",
           }
           destination = pathlib.Path(sys.argv[2])
           destination.mkdir()
