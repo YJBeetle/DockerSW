@@ -76,10 +76,10 @@ int main(void) {
 
         self.assertNotIn("ARG WINE_VERSION", dockerfile)
         self.assertNotIn("ARG WINE_SOURCE_SHA256", dockerfile)
-        self.assertIn('WINE_VERSION="11.21"', version_config)
+        self.assertIn('WINE_VERSION="11.23"', version_config)
         self.assertIn(
             'WINE_SOURCE_SHA256="'
-            '5a40f593432d81fd3a1646db503f21ce42b8894d6d80c34c3a48b886edc54e3d"',
+            'b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f"',
             version_config,
         )
         self.assertIn("COPY runtime/managed_com.env /build/managed_com.env", dockerfile)
@@ -98,7 +98,7 @@ int main(void) {
 
         self.assertIn(". runtime/managed_com.env", workflow)
         self.assertIn('= "wine-${WINE_VERSION}"', workflow)
-        self.assertNotIn('= "wine-11.21"', workflow)
+        self.assertNotIn('= "wine-11.23"', workflow)
 
     def test_wine_unix_modules_are_built_and_installed_as_one_abi_set(self) -> None:
         dockerfile = (RUNTIME_ROOT / "Dockerfile").read_text(encoding="utf-8")

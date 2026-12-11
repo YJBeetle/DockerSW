@@ -404,10 +404,10 @@ elif program == "wineserver":
         prepare = (RUNTIME_ROOT / "prepare_managed_com.sh").read_text(
             encoding="utf-8"
         )
-        self.assertIn('WINE_VERSION="11.21"', config)
-        self.assertIn('WINE_PACKAGE_VERSION="11.21~jammy-1"', config)
+        self.assertIn('WINE_VERSION="11.23"', config)
+        self.assertIn('WINE_PACKAGE_VERSION="11.23~jammy-1"', config)
         self.assertIn(
-            'WINE_SOURCE_SHA256="5a40f593432d81fd3a1646db503f21ce42b8894d6d80c34c3a48b886edc54e3d"',
+            'WINE_SOURCE_SHA256="b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f"',
             config,
         )
         self.assertIn('WINE_MONO_VERSION="11.3.0"', config)
