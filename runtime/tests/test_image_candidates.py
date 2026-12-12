@@ -153,18 +153,15 @@ class ImageCandidateTests(unittest.TestCase):
 
     def assert_promoted_aliases(self, branch, languages):
         expected = {}
+        alias = "latest" if branch == "main" else branch
         for repository in REPOSITORIES.values():
             for suffix in ("", "-cli"):
-                tags = {f"{repository}:{branch}{suffix}"}
-                if branch == "main":
-                    tags.add(f"{repository}:latest{suffix}")
+                tags = {f"{repository}:{alias}{suffix}"}
                 expected[f"{repository}:{SHA_TAG}{suffix}"] = tags
         for language in languages:
             for repository in (REPOSITORIES["preinstalled"], REPOSITORIES["executable"]):
                 for suffix in ("", "-cli"):
-                    tags = {f"{repository}:{branch}-{language}{suffix}"}
-                    if branch == "main":
-                        tags.add(f"{repository}:latest-{language}{suffix}")
+                    tags = {f"{repository}:{alias}-{language}{suffix}"}
                     expected[f"{repository}:{SHA_TAG}-{language}{suffix}"] = tags
         actual = {}
         for call in self.promotions():
@@ -173,6 +170,23 @@ class ImageCandidateTests(unittest.TestCase):
             self.assertNotIn(source, actual, "Each source must be promoted only once")
             actual[source] = {call[index + 1] for index, arg in enumerate(call) if arg == "--tag"}
         self.assertEqual(expected, actual)
+
+    def test_development_smoke_is_isolated_from_both_promotion_paths(self):
+        self.assertIn("SW_DEVELOPMENT_SMOKE: ${{ inputs.development_smoke || 'false' }}", self.step(RESOLVE))
+        self.assert_success(self.resolve(SW_DEVELOPMENT_SMOKE="true"))
+        self.assertEqual("core", self.environment["SWCLI_RUNTIME_SUITE"])
+        self.assertEqual("sha-dev-1234567", self.environment["SW_IMAGE_SHA_TAG"])
+        for name, image in self.environment.items():
+            if name.startswith("SW_") and name.endswith("_IMAGE"):
+                self.assertIn(":sha-dev-1234567", image)
+        self.assert_success(self.run_step(CHECK))
+        self.assertEqual("false", self.values(self.github_output)["already_verified"])
+        self.assertNotEqual(0, self.run_step(PUBLISH).returncode)
+        self.assertEqual([], self.promotions())
+        self.assertEqual([], self.published_sha_targets())
+        for options in ({"SW_REQUEST_PROMOTION": "true"}, {"GITHUB_EVENT_NAME": "push"}):
+            self.assertNotEqual(0, self.resolve(GITHUB_REF_NAME="main", SW_DEVELOPMENT_SMOKE="true", **options).returncode)
+            self.assertEqual([], self.docker_calls())
 
     def test_manual_default_is_non_promoting_even_on_release_refs(self):
         option = self.workflow.split("      promote_images:\n", 1)[1].split(

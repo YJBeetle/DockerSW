@@ -67,7 +67,7 @@ swcli-payload                   高频：SWCLI 源码 + CLI 包装与 daemon ent
         └── 由以上所有 -cli 镜像共享同一内容层
 ```
 
-GHCR 只保留 `sw-runtime`、`sw-preinstalled`、`sw-executable` 三个 package。无后缀标签是可独立运行但不含 SWCLI 的默认镜像，例如 `sha-xxxxxxx`、`main`、`2025` 和 `latest`；同一镜像加入 SWCLI 后使用对应的 `-cli` 标签，例如 `sha-xxxxxxx-cli`、`main-cli`、`2025-cli` 和 `latest-cli`。本地化镜像将语言 tag 放在 `-cli` 之前，例如 `latest-zh-cn` 与 `latest-zh-cn-cli`。不可变 SHA 候选可按构建依赖顺序提前发布；所有可变标签仍须等待对应 `sw-executable:*cli` 完成真实导出后原子晋升。
+GHCR 只保留 `sw-runtime`、`sw-preinstalled`、`sw-executable` 三个 package。无后缀标签是可独立运行但不含 SWCLI 的默认镜像，例如 `sha-xxxxxxx`、`2025` 和 `latest`；同一镜像加入 SWCLI 后使用对应的 `-cli` 标签，例如 `sha-xxxxxxx-cli`、`2025-cli` 和 `latest-cli`。本地化镜像将语言 tag 放在 `-cli` 之前，例如 `latest-zh-cn` 与 `latest-zh-cn-cli`。不可变 SHA 候选可按构建依赖顺序提前发布；所有可变标签仍须等待对应 `sw-executable:*cli` 完成真实导出后原子晋升。
 
 ## 安装 SOLIDWORKS
 
@@ -165,7 +165,7 @@ Arial Unicode MS（文件名为 `ARIALUNI.ttf`），再从
    - 执行无人值守安装生成 `sw-preinstalled`，再加入当前 SWCLI payload 生成 `sw-preinstalled:*cli`；
    - 就地构建 `sw-executable` 与 `sw-executable:*cli`，后者执行真实 CAD 导出冒烟测试（验证 6 个 STEP、PDF、DWG 输出）；
    - 六个英文镜像及本地化变体分别使用 GHCR registry cache；仅修改 SWCLI 时会复用 Wine、SOLIDWORKS 安装、语言资源与测试运行时层；
-   - 默认镜像与 CLI 镜像的 SHA 候选按后续 `FROM` 依赖顺序发布；**原子晋升发布**仍只在冒烟测试通过后为两套镜像同时晋升 `:latest`、`:latest-cli` 及对应分支标签。
+   - 默认镜像与 CLI 镜像的 SHA 候选按后续 `FROM` 依赖顺序发布；**原子晋升发布**仍只在冒烟测试通过后为两套镜像晋升。主分支只更新 `:latest` 系列，年份分支只更新对应年份系列，包含 CLI 和本地化变体。旧 `:main` 系列停用。
 
 ### Google Drive Secret 配置
 
@@ -198,13 +198,18 @@ rclone config show gdrive | base64 | tr -d '\n'
 gh workflow run build.yml --ref main
 ```
 
-手动运行默认只发布 `sha-<commit>` 候选镜像，不更新 `2025`、`main`、`latest`
+手动运行默认只发布 `sha-<commit>` 候选镜像，不更新 `2025`、`latest`
 及其 CLI／本地化标签；即使该提交已有镜像，也会重新执行完整 CAD 门禁并保留本轮回执，
 构建层与 SOLIDWORKS 安装层仍可复用。需要正式晋升时，在 `main` 或 `20xx` 发布分支上
 显式传入 `-f promote_images=true`。这些发布分支的 push 保留完整验收后自动晋升行为。
 
-自动构建和手动 CI 均执行共享隐藏完整门禁，再运行独立的共享轻量可见冒烟；
-不再提供 `runtime_suite` 选项。每个业务测试组使用新 daemon／SW 会话，组内不重启，
+开发时可用 `gh workflow run build.yml --ref <分支> -f development_smoke=true`。
+此模式用独立的 `sha-dev-<commit>` 中间镜像标签，运行六产物、属性、隐藏 core、本地化及可见冒烟，
+不发布已验证的 CLI 镜像，禁止与晋升组合。普通推送和默认手动运行仍执行完整 CAD 验收。
+
+DockerSW 自有逻辑测试始终运行。共享 Python 测试默认检查安装、CLI、通信、进程、导出和运行计划。
+手动指定 `-f full_swcli_tests=true` 可跑完整的固定版本 SWCLI 单测。
+每个业务测试组使用新 daemon／SW 会话，组内不重启，
 逐组核对文档清空。Toolbox、六产物交付和可见冒烟都通过后才提升正式镜像标签。
 组间确认 daemon 正常退出及操作系统中已无 `SLDWORKS.exe` 后，才启动下一组。
 Wine 的 PID 可以回收，不要求历史 PID 永不重复；组内宿主不变的检查仍保留。
@@ -424,7 +429,7 @@ entrypoint 中通过 `swcli daemon start` 预热 daemon，后续调用通过本�
 也不引入失败重试。新增操作仍须以固定 SWCLI 版本及其实际门禁结果为准。
 门禁显式使用默认交付的隐藏宿主模式（`SWCLID_VISIBLE=false`），并在启动状态中确认
 `host.visible=false`，避免仅凭可见窗口模式成功就声称默认后台执行已验证。
-自动推送和手动 CI 均执行隐藏完整门禁，不再提供 `core/full` 选择。
+自动推送和默认手动 CI 执行隐藏完整门禁。开发冒烟仅运行 core，不能作为镜像晋升凭据。
 另外用独立容器执行 [`verify-visible.sh`](smoke-test/verify-visible.sh)，调用 SWCLI 共享
 [`verify-visible.py`](swcli/SWCLI/scripts/ci/verify-visible.py)：只检查可见宿主的只读打开、
 读取、关闭和停止，不重复建模或导出。启用 VNC 但不发布端口；这不等于完整交互或

@@ -235,7 +235,7 @@ class ImageLayeringTests(unittest.TestCase):
         self.assertNotIn('docker push "${SW_PREINSTALLED_CLI_IMAGE}"', workflow)
         self.assertNotIn('docker push "${SW_EXECUTABLE_CLI_IMAGE}"', workflow)
         self.assertEqual(workflow.count("promote_image()"), 2)
-        self.assertEqual(workflow.count('tags+=(--tag "${latest_tag}")'), 2)
+        self.assertEqual(workflow.count('tags=(--tag "${latest_tag}")'), 2)
 
     def test_disk_cleanup_only_runs_below_the_required_capacity(self) -> None:
         workflow = self.read(".github/workflows/build.yml")

@@ -12,8 +12,16 @@ on:
       - 'LICENSE'
   workflow_dispatch:
     inputs:
+      development_smoke:
+        description: 'Run core CAD checks with isolated development tags only (no promotion)'
+        type: boolean
+        default: false
+      full_swcli_tests:
+        description: 'Also run the entire pinned SWCLI Python suite instead of the host subset'
+        type: boolean
+        default: false
       promote_images:
-        description: 'Promote verified images to main/20xx tags (false keeps SHA candidates only)'
+        description: 'Promote verified images to latest/20xx tags (false keeps SHA candidates only)'
         type: boolean
         default: false
       force_rebuild:
@@ -88,13 +96,22 @@ jobs:
 
       - name: Run Logic Tests
         id: logic-tests
+        env:
+          FULL_SWCLI_TESTS: ${{ inputs.full_swcli_tests || 'false' }}
         run: |
-          python -m pip install ./swcli/SWCLI "PyYAML>=6,<7"
+          python -m pip install --editable ./swcli/SWCLI "PyYAML>=6,<7"
           python -m unittest discover -s runtime/tests -p "test_*.py" -v
           python -m unittest discover -s swcli/tests -p "test_*.py" -v
           (
             cd swcli/SWCLI
-            PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py" -v
+            if [[ "$FULL_SWCLI_TESTS" == true ]]; then
+              PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py" -v
+            else
+              PYTHONPATH=src:tests python -m unittest -v \
+                test_installed_command test_cli test_protocol test_secure_transport \
+                test_daemon test_daemon_manager test_background_runtime test_host_processes \
+                test_runtime_state test_export_validation test_runtime_sets
+            fi
           )
 
       - name: Summarize unit verification
@@ -149,6 +166,7 @@ jobs:
       - name: Resolve image names
         shell: bash
         env:
+          SW_DEVELOPMENT_SMOKE: ${{ inputs.development_smoke || 'false' }}
           SW_REQUEST_PROMOTION: ${{ inputs.promote_images || 'false' }}
         run: |
           set -Eeuo pipefail
@@ -164,6 +182,15 @@ jobs:
           fi
           echo "SW_PROMOTE_IMAGES=${promote_images}" >> "${GITHUB_ENV}"
           commit_sha="$(git rev-parse --short=7 HEAD)"
+          if [[ "${SW_DEVELOPMENT_SMOKE:-false}" == true ]]; then
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$promote_images" != false ]]; then
+              echo "Development smoke cannot promote images." >&2
+              exit 1
+            fi
+            # Even intermediate pushed layers must never satisfy the full SHA fast path.
+            commit_sha="dev-${commit_sha}"
+            echo "SWCLI_RUNTIME_SUITE=core" >> "$GITHUB_ENV"
+          fi
           echo "SW_IMAGE_SHA_TAG=sha-${commit_sha}" >> "${GITHUB_ENV}"
           echo "SW_RUNTIME_IMAGE=${SW_RUNTIME_REPO}:sha-${commit_sha}" >> "${GITHUB_ENV}"
           echo "SW_RUNTIME_PAYLOAD_IMAGE=${SW_RUNTIME_REPO}:sha-${commit_sha}-payload" >> "${GITHUB_ENV}"
@@ -366,7 +393,7 @@ jobs:
                 local latest_tag="$3"
                 local -a tags=(--tag "${branch_tag}")
                 if [ "${target_tag}" = "main" ]; then
-                  tags+=(--tag "${latest_tag}")
+                  tags=(--tag "${latest_tag}")
                 fi
                 docker buildx imagetools create --prefer-index=false \
                   "${tags[@]}" "${source_image}"
@@ -1063,6 +1090,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          [[ "${SWCLI_RUNTIME_SUITE:-full}" == full ]] || exit 1
           # 不直接 docker push 冒烟时 --load 的镜像：Docker Engine 会重新压缩父层，
           # 导致数 GB 的 SOLIDWORKS 层以新 digest 重复上传。由 BuildKit 重新组合
           # registry manifest，可直接复用默认镜像与 SWCLI payload 的既有 blob。
@@ -1108,7 +1136,7 @@ jobs:
               local latest_tag="$3"
               local -a tags=(--tag "${branch_tag}")
               if [ "${target_tag}" = "main" ]; then
-                tags+=(--tag "${latest_tag}")
+                tags=(--tag "${latest_tag}")
               fi
               docker buildx imagetools create --prefer-index=false \
                 "${tags[@]}" "${source_image}"
@@ -1182,7 +1210,7 @@ jobs:
           python3 swcli/SWCLI/scripts/ci/summarize-tests.py \
             --evidence-root "${RUNNER_TEMP}/swcli-export-smoke" \
             --output-dir "${RUNNER_TEMP}/swcli-export-smoke/summary" \
-            --host linux-wine --scope dockersw-runtime \
+            --host linux-wine --scope "dockersw-runtime-${SWCLI_RUNTIME_SUITE}" \
             --source-commit "$(git -C swcli/SWCLI rev-parse HEAD)" \
             --client-version "$(PYTHONPATH=swcli/SWCLI/src python3 -c 'from swcli import __version__; print(__version__)')" \
             --stage 'runtime-build=${{ steps.runtime-build.outcome }}' \
