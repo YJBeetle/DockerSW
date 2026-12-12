@@ -27,6 +27,8 @@ RUN --mount=type=bind,from=sw-data,target=/mnt/sw-media/swwi/data \
     sw_program_dir="/root/.wine/drive_c/Program Files/SOLIDWORKS" && \
     test -d "${sw_program_dir}" && \
     test -f "${sw_program_dir}/SLDWORKS.exe" && \
+    system32="$WINEPREFIX/drive_c/windows/system32" && \
+    { test ! -f "$system32/wbemprox.dll" || cmp "$system32/wbemprox.dll" "$system32/wbem/wbemprox.dll"; } && \
     rm -rf /var/log/sw-install
 
 # SOLIDWORKS 模板、资源与 PDF 导出使用的基础字体属于预安装环境，所有语言层和

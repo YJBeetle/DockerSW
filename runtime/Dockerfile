@@ -3,6 +3,7 @@
 # 与 ntdll 成套交付，不能只替换单个 Unix 模块。
 # 同版本 x64 combase.dll 负责 SOLIDWORKS 专用的 COM 激活注册等待。
 # msxml3.dll 提供 MSXML6 SchemaCache 的命名空间兼容实现（MacSW 0014）。
+# wbemprox.dll 避免 SLDWORKS.exe 在无 MAC 的网卡上循环读取 WMI（MacSW 0031）。
 FROM ubuntu:22.04 AS wine-unix-builder
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -40,6 +41,7 @@ RUN apt-get update && \
 COPY runtime/managed_com.env /build/managed_com.env
 COPY runtime/wine-patches/*.patch /patches/
 COPY runtime/tests/native/msxml_schema_namespace_probe.c /build/probes/source.c
+COPY runtime/tests/native/wbem_network_adapter_probe.c /build/probes/wbem.c
 COPY runtime/tests/native/wine_fontlink_probe.c /build/probes/fontlink.c
 
 RUN . /build/managed_com.env && \
@@ -88,10 +90,11 @@ RUN . /build/managed_com.env && \
         --with-opengl \
         --with-vulkan \
         --with-x && \
-    make -j"$(nproc)" dlls/win32u/win32u.so dlls/winex11.drv/winex11.so dlls/opengl32/opengl32.so dlls/combase/x86_64-windows/combase.dll dlls/msxml3/x86_64-windows/msxml3.dll dlls/comctl32_v6/x86_64-windows/comctl32_v6.dll && \
+    make -j"$(nproc)" dlls/win32u/win32u.so dlls/winex11.drv/winex11.so dlls/opengl32/opengl32.so dlls/combase/x86_64-windows/combase.dll dlls/wbemprox/x86_64-windows/wbemprox.dll dlls/msxml3/x86_64-windows/msxml3.dll dlls/comctl32_v6/x86_64-windows/comctl32_v6.dll && \
     strip --strip-unneeded dlls/ntdll/ntdll.so dlls/win32u/win32u.so dlls/winex11.drv/winex11.so dlls/opengl32/opengl32.so && \
     x86_64-w64-mingw32-strip --strip-debug dlls/combase/x86_64-windows/combase.dll && \
     x86_64-w64-mingw32-strip --strip-debug dlls/msxml3/x86_64-windows/msxml3.dll && \
+    x86_64-w64-mingw32-strip --strip-debug dlls/wbemprox/x86_64-windows/wbemprox.dll && \
     x86_64-w64-mingw32-strip --strip-debug dlls/comctl32_v6/x86_64-windows/comctl32_v6.dll && \
     install -m 0644 dlls/ntdll/ntdll.so /build/output/ntdll.so && \
     install -m 0644 dlls/win32u/win32u.so /build/output/win32u.so && \
@@ -99,9 +102,13 @@ RUN . /build/managed_com.env && \
     install -m 0644 dlls/opengl32/opengl32.so /build/output/opengl32.so && \
     install -m 0644 dlls/combase/x86_64-windows/combase.dll /build/output/combase.dll && \
     install -m 0644 dlls/msxml3/x86_64-windows/msxml3.dll /build/output/msxml3.dll && \
+    install -m 0644 dlls/wbemprox/x86_64-windows/wbemprox.dll /build/output/wbemprox.dll && \
     install -m 0644 dlls/comctl32_v6/x86_64-windows/comctl32_v6.dll /build/output/comctl32_v6.dll && \
     x86_64-w64-mingw32-gcc -O2 -Wall /build/probes/source.c \
         -o /build/probes/msxml-schema.exe -lole32 -loleaut32 && \
+    x86_64-w64-mingw32-gcc -O2 -Wall /build/probes/wbem.c \
+        -o /build/probes/wbem.exe -lwbemuuid -lole32 -loleaut32 -liphlpapi && \
+    cp /build/probes/wbem.exe /build/probes/SLDWORKS.exe && \
     x86_64-w64-mingw32-gcc -O2 -Wall /build/probes/fontlink.c \
         -o /build/probes/fontlink.exe -lgdi32 -ladvapi32 -luser32
 
@@ -190,6 +197,8 @@ RUN --mount=type=bind,from=wine-unix-builder,source=/build/probes,target=/mnt/wi
         /opt/wine-devel/lib/wine/x86_64-windows/combase.dll && \
     install -m 0644 /opt/sw-runtime/wine-unix/msxml3.dll \
         /opt/wine-devel/lib/wine/x86_64-windows/msxml3.dll && \
+    install -m 0644 /opt/sw-runtime/wine-unix/wbemprox.dll \
+        /opt/wine-devel/lib/wine/x86_64-windows/wbemprox.dll && \
     install -m 0644 /opt/sw-runtime/wine-unix/comctl32_v6.dll \
         /opt/wine-devel/lib/wine/x86_64-windows/comctl32_v6.dll && \
     rm -rf /opt/sw-runtime/wine-unix && \
@@ -204,6 +213,9 @@ RUN --mount=type=bind,from=wine-unix-builder,source=/build/probes,target=/mnt/wi
     tr -d '\r' < /tmp/msxml-schema-probe.log > /tmp/msxml-schema-probe.txt && \
     grep -qx 'XML_NAMESPACE_PROBE_PASS' /tmp/msxml-schema-probe.txt && \
     test "$(grep -c '^case=' /tmp/msxml-schema-probe.txt)" -eq 8 && \
+    cmp /opt/wine-devel/lib/wine/x86_64-windows/wbemprox.dll "$WINEPREFIX/drive_c/windows/system32/wbem/wbemprox.dll" && \
+    timeout --foreground 60 wine /mnt/wine-probes/wbem.exe null && \
+    timeout --foreground 60 wine /mnt/wine-probes/SLDWORKS.exe empty && \
     bash /mnt/mono-gates/verify.sh /mnt/mono-gates/probe.cs && \
     timeout --foreground 60 wineserver -w && \
     bash /mnt/wine-probes-gate.sh /mnt/wine-probes/fontlink.exe && \
