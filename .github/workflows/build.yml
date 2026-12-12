@@ -915,34 +915,18 @@ jobs:
           done
           echo "SOLIDWORKS export smoke test passed: ${#expected_outputs[@]} files verified."
 
-      - name: Fetch verified Windows property fixtures
+      - name: Prepare verified Windows property fixtures
         if: success() && steps.smoke-exports.outcome == 'success'
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: smoke-test/fixtures/properties
         run: |
           set -Eeuo pipefail
-          # Original Windows native artifact from the pinned SWCLI v0.2.6 tag run.
-          fixture_zip="${RUNNER_TEMP}/swcli-properties-46104347208.zip"
-          gh api repos/YJBeetle/SWCLI/actions/artifacts/15249493604/zip > "${fixture_zip}"
-          echo "c0ef31f17c22d683482c075d56051f452f71346c3fec0f9a8c14bf71866a3bf0  ${fixture_zip}" | sha256sum -c -
-          python3 - "${fixture_zip}" "${RUNNER_TEMP}/swcli-export-smoke/properties-input" <<'PYFIXTURE'
-          import hashlib
-          import pathlib
-          import sys
-          import zipfile
-          expected = {
-              "properties.SLDPRT": "6f9afc47d844510cba6d4075a541c8c9552e14f7aab597d80306ddc103758153",
-              "properties.SLDASM": "73a5ab77d05cb4a64089a1d2758cef4f7ddd89833c4a804f1a69b020d33ad73d",
-          }
-          destination = pathlib.Path(sys.argv[2])
-          destination.mkdir()
-          with zipfile.ZipFile(sys.argv[1]) as archive:
-              for name, digest in expected.items():
-                  payload = archive.read("swcli-native-smoke/properties-calibration/" + name)
-                  assert hashlib.sha256(payload).hexdigest() == digest, name
-                  (destination / name).write_bytes(payload)
-          PYFIXTURE
+          # SWCLI v0.2.9 Windows run 46867065364, swcli-native-smoke/properties-calibration/
+          sha256sum -c - <<'SHA256'
+          13bfe84573c518acc44394160dc0ddb6cc23842cd806a8db89a2d4df865a8920  properties.SLDPRT
+          d1692c72894ad9dd48ae01338a93ee081a593897b863ff0e7ab633c7824cdb91  properties.SLDASM
+          SHA256
+          install -D -m 0644 -t "${RUNNER_TEMP}/swcli-export-smoke/properties-input" properties.SLDPRT properties.SLDASM
 
       - name: Shared isolated functional test sets
         id: smoke-generic
