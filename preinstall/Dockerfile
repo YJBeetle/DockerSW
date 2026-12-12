@@ -29,7 +29,7 @@ RUN --mount=type=bind,from=sw-data,target=/mnt/sw-media/swwi/data \
     test -f "${sw_program_dir}/SLDWORKS.exe" && \
     rm -rf /var/log/sw-install
 
-# SOLIDWORKS 模板与资源直接引用的基础字体属于预安装环境，所有语言层和
+# SOLIDWORKS 模板、资源与 PDF 导出使用的基础字体属于预安装环境，所有语言层和
 # 后续可执行镜像均从这里继承。安装脚本与清单只在构建时挂载，不进入镜像。
 RUN --mount=type=bind,source=preinstall/install-fonts.sh,target=/mnt/install-fonts.sh,ro \
     --mount=type=bind,source=preinstall/font-manifests/solidworks-fonts.tsv,target=/mnt/solidworks-fonts.tsv,ro \
@@ -48,7 +48,7 @@ RUN --mount=type=bind,source=preinstall/install-fonts.sh,target=/mnt/install-fon
         /mnt/solidworks-custom-fonts.tsv \
         solidworks-custom
 
-LABEL io.yjbeetle.dockersw.fonts.solidworks="SimSun, Segoe UI" \
+LABEL io.yjbeetle.dockersw.fonts.solidworks="Arial Unicode MS, SimSun, Segoe UI" \
       io.yjbeetle.dockersw.fonts.custom="DengXian, Microsoft YaHei, OCR A, SWTxt, SWLink"
 
 ENV SW_LICENSE_SERVER=

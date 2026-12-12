@@ -356,11 +356,17 @@ class ImageLayeringTests(unittest.TestCase):
         self.assertIn("drive_c/windows/Fonts", installer)
         self.assertIn("CurrentVersion\\Fonts", installer)
         self.assertNotIn("FontSubstitutes", installer)
+        self.assertIn("ARIALUNI.ttf\tArial Unicode MS (TrueType)", solidworks_manifest)
         self.assertIn("simsun.ttc\tSimSun & NSimSun", solidworks_manifest)
         self.assertIn("segoeui.ttf\tSegoe UI", solidworks_manifest)
         self.assertIn("Dengl.ttf\tDengXian Light", custom_manifest)
         self.assertIn("msyh.ttc\tMicrosoft YaHei", custom_manifest)
         self.assertNotIn("Simplex", solidworks_manifest + custom_manifest)
+
+        recipe = workflow.split('recipe_digest="$(', 1)[1].split('install_key="$(', 1)[0]
+        self.assertIn("preinstall/install-fonts.sh", recipe)
+        self.assertIn("preinstall/font-manifests/solidworks-fonts.tsv", recipe)
+        self.assertIn("preinstall/font-manifests/solidworks-custom-fonts.tsv", recipe)
 
     def test_localized_default_and_cli_images_are_built(self) -> None:
         workflow = self.read(".github/workflows/build.yml")

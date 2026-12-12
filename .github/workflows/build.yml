@@ -431,7 +431,14 @@ jobs:
             echo "Unable to resolve runtime image digest: ${runtime_digest}" >&2
             exit 1
           }
-          recipe_digest="$(sha256sum preinstall/Dockerfile | cut -d' ' -f1)"
+          recipe_digest="$(
+            sha256sum \
+              preinstall/Dockerfile \
+              preinstall/install-fonts.sh \
+              preinstall/font-manifests/solidworks-fonts.tsv \
+              preinstall/font-manifests/solidworks-custom-fonts.tsv |
+              sha256sum | cut -d' ' -f1
+          )"
           install_key="$(
             printf '%s\n%s\n%s\n' \
               "${runtime_digest}" \
