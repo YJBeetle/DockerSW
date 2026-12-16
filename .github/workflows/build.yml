@@ -74,6 +74,8 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: swcli/SWCLI/pyproject.toml
 
       - name: Validate Shell Scripts
         id: shell-checks
@@ -100,14 +102,22 @@ jobs:
           FULL_SWCLI_TESTS: ${{ inputs.full_swcli_tests || 'false' }}
         run: |
           python -m pip install --editable ./swcli/SWCLI "PyYAML>=6,<7"
-          python -m unittest discover -s runtime/tests -p "test_*.py" -v
-          python -m unittest discover -s swcli/tests -p "test_*.py" -v
+          python -m unittest discover -s runtime/tests -p "test_*.py" -q
+          python -m unittest discover -s swcli/tests -p "test_*.py" -q
           (
             cd swcli/SWCLI
             if [[ "$FULL_SWCLI_TESTS" == true ]]; then
-              PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py" -v
+              # The pinned runner only narrows development pushes. Full is manual only.
+              [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || exit 1
+              log="$RUNNER_TEMP/swcli-portable.log"
+              if PYTHONPATH=src python scripts/ci/run-portable-tests.py >"$log" 2>&1; then
+                grep -E '^(Product and integration modules:|Ran [0-9]+ tests? |OK)' "$log" || tail -n 10 "$log"
+              else
+                cat "$log"
+                exit 1
+              fi
             else
-              PYTHONPATH=src:tests python -m unittest -v \
+              PYTHONPATH=src:tests python -m unittest -q \
                 test_installed_command test_cli test_protocol test_secure_transport \
                 test_daemon test_daemon_manager test_background_runtime test_host_processes \
                 test_runtime_state test_export_validation test_runtime_sets
@@ -339,11 +349,15 @@ jobs:
         if: steps.check-runtime.outputs.exists != 'true'
         run: |
           echo "[CI] 验证 CLI 镜像中的 Linux Python 客户端与 Wine daemon 命令行..."
-          docker run --rm sw-runtime-cli:local-test swcli version --json
-          docker run --rm sw-runtime-cli:local-test swcli daemon --help
-
-          echo "[CI] 验证 CLI 镜像保留默认镜像中的安装器命令..."
-          docker run --rm sw-runtime-cli:local-test sw-install --help
+          docker run --rm sw-runtime-cli:local-test bash -e -o pipefail -c '
+            swcli version --json
+            swcli daemon --help >/dev/null
+            sw-install --help >/dev/null
+            swcli document export --help | grep -- --allow-part-rebuild-1 >/dev/null
+            export PYTHONPATH=/opt/swcli/src:/opt/swcli-deps/linux
+            python3 -c "import inspect; from swcli.sdk import Client; \
+              inspect.signature(Client().document.export).bind(output=\"part.STEP\", strict=True, allow_part_rebuild_1=True)"
+          '
 
       - name: Push verified sw-runtime CLI image
         if: steps.check-runtime.outputs.exists != 'true'
@@ -972,7 +986,8 @@ jobs:
           smoke_root="${RUNNER_TEMP}/swcli-export-smoke"
           docker exec "${smoke_container}" \
             bash /opt/dockersw-smoke/verify-swcli.sh /root/.wine/drive_c /ci-smoke/runtime-sets 2>&1 \
-            | tee "${smoke_root}/swcli-runtime-sets.log"
+            | tee "${smoke_root}/swcli-runtime-sets.log" \
+            | awk '!/^(Modeling gate|Driving-dimension gate|Toolbox gate): / { print; fflush() }'
 
       - name: Collect native daemon diagnostics & clean smoke container
         if: always() && steps.check-images.outputs.already_verified != 'true'

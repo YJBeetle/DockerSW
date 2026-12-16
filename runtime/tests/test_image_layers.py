@@ -9,6 +9,23 @@ class ImageLayeringTests(unittest.TestCase):
     def read(self, relative_path: str) -> str:
         return (PROJECT_ROOT / relative_path).read_text(encoding="utf-8")
 
+    def test_cli_smoke_and_full_portable_route(self) -> None:
+        workflow = self.read(".github/workflows/build.yml")
+        logic = workflow.split("- name: Run Logic Tests", 1)[1].split("- name:", 1)[0]
+        full, subset = logic.split('if [[ "$FULL_SWCLI_TESTS" == true ]]; then', 1)[1].split(
+            "PYTHONPATH=src:tests", 1
+        )
+        self.assertIn("workflow_dispatch", full)
+        self.assertIn("scripts/ci/run-portable-tests.py", full)
+        self.assertIn('cat "$log"', full)
+        self.assertIn("exit 1", full.split('cat "$log"', 1)[1])
+        self.assertIn("test_runtime_sets", subset)
+        smoke = workflow.split("- name: Smoke test sw-runtime CLI image", 1)[1].split("- name:", 1)[0]
+        self.assertEqual(smoke.count("docker run"), 1)
+        for check in ("swcli version", "swcli daemon --help", "sw-install --help",
+                      "--allow-part-rebuild-1", "allow_part_rebuild_1=True"):
+            self.assertIn(check, smoke)
+
     def test_image_and_cli_delivery_targets_are_named_consistently(self) -> None:
         runtime = self.read("runtime/Dockerfile")
         payload = self.read("swcli/Dockerfile")

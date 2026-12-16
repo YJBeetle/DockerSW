@@ -208,7 +208,10 @@ gh workflow run build.yml --ref main
 不发布已验证的 CLI 镜像，禁止与晋升组合。普通推送和默认手动运行仍执行完整 CAD 验收。
 
 DockerSW 自有逻辑测试始终运行。共享 Python 测试默认检查安装、CLI、通信、进程、导出和运行计划。
-手动指定 `-f full_swcli_tests=true` 可跑完整的固定版本 SWCLI 单测。
+手动指定 `-f full_swcli_tests=true` 会使用固定版本 SWCLI 的双进程测试入口，完整运行两个分组。
+成功时仅显示分组、耗时和跳过数量，任一组失败则输出完整日志并中止。镜像内 CLI、安装器帮助和
+零件 STEP 导出参数检查共用一次运行时启动。CAD 运行日志在控制台省略逐步进度，完整内容保留在
+`swcli-runtime-sets.log` 附件。
 每个业务测试组使用新 daemon／SW 会话，组内不重启，
 逐组核对文档清空。Toolbox、六产物交付和可见冒烟都通过后才提升正式镜像标签。
 组间确认 daemon 正常退出及操作系统中已无 `SLDWORKS.exe` 后，才启动下一组。
