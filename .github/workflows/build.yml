@@ -740,7 +740,7 @@ jobs:
               --build-context "solidworks-fonts=preinstall/fonts/solidworks-fonts" \
               --build-context "solidworks-custom-fonts=preinstall/fonts/solidworks-custom-fonts" \
               --build-arg "RUNTIME_IMAGE=${SW_RUNTIME_IMAGE}" \
-              --build-arg "SW_SERIAL_SOLIDWORKS=${SW_SERIAL_SOLIDWORKS}" \
+              --secret id=sw_serial,env=SW_SERIAL_SOLIDWORKS \
               --cache-from "type=registry,ref=${SW_PREINSTALLED_REPO}:buildcache-image" \
               --cache-to "type=registry,ref=${SW_PREINSTALLED_REPO}:buildcache-image,mode=max,ignore-error=true" \
               -f preinstall/Dockerfile \

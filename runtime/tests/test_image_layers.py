@@ -299,7 +299,10 @@ class ImageLayeringTests(unittest.TestCase):
         dockerfile = self.read("preinstall/Dockerfile")
 
         self.assertIn("SW_SERIAL_SOLIDWORKS", workflow)
-        self.assertIn("SW_SERIAL_SOLIDWORKS", dockerfile)
+        self.assertIn("--secret id=sw_serial,env=SW_SERIAL_SOLIDWORKS", workflow)
+        self.assertIn("--mount=type=secret,id=sw_serial,env=SW_SERIAL_SOLIDWORKS", dockerfile)
+        self.assertNotIn("ARG SW_SERIAL_SOLIDWORKS", dockerfile)
+        self.assertNotIn("/tmp/*", self.read("runtime/entrypoint.sh"))
         for product in ("SIMULATION", "MOTION", "MBD"):
             self.assertNotIn(f"SW_SERIAL_{product}", workflow)
             self.assertNotIn(f"SW_SERIAL_{product}", dockerfile)

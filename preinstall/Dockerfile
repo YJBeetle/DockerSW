@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # DockerSW: SolidWorks 官方原版静默预装镜像
 # 在 sw-runtime 上挂载官方安装介质，生成不含 SWCLI 的稳定安装层
 ARG RUNTIME_IMAGE=sw-runtime:local
@@ -6,20 +7,18 @@ FROM ${RUNTIME_IMAGE} AS sw-preinstalled
 LABEL maintainer="YJBeetle"
 LABEL description="Private SolidWorks headless container with official installation"
 
-# 接收官方安装所需的序列号与许可配置（构建参数不持久化到最终镜像 ENV 中）
-ARG SW_SERIAL_SOLIDWORKS=""
 ARG SW_LICENSE_SERVER=""
 
 # 只向 BuildKit 传入安装阶段所需的官方目录。
 # Toolbox 是核心 MSI InstallFinalize 的必需输入；VBA 保留完整官方 MSI/CAB
 # 目录并在主程序前安装；dotNetFx 用于补齐 Wine WPF 主题。
-RUN --mount=type=bind,from=sw-data,target=/mnt/sw-media/swwi/data \
+RUN --mount=type=secret,id=sw_serial,env=SW_SERIAL_SOLIDWORKS \
+    --mount=type=bind,from=sw-data,target=/mnt/sw-media/swwi/data \
     --mount=type=bind,from=sw-toolbox,target=/mnt/sw-media/Toolbox \
     --mount=type=bind,from=sw-login,target=/mnt/sw-media/swloginmgr \
     --mount=type=bind,from=sw-vcredist,target=/mnt/sw-media/PreReqs/VCRedist17 \
     --mount=type=bind,from=sw-vba,target=/mnt/sw-media/PreReqs/VBA,ro \
     --mount=type=bind,from=sw-dotnet,target=/mnt/sw-media/PreReqs/dotNetFx \
-    SW_SERIAL_SOLIDWORKS="${SW_SERIAL_SOLIDWORKS}" \
     SW_LICENSE_SERVER="${SW_LICENSE_SERVER}" \
     sw-install \
         --media /mnt/sw-media \

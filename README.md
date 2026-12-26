@@ -344,7 +344,7 @@ export_cad_assets:
 | `VNC_LISTEN` | `0.0.0.0` | x11vnc 在容器内的监听地址 |
 | `VNC_PASSWORD` | 空 | 可选 VNC 密码；留空时会打印安全警告 |
 
-默认不会启动 VNC。需要在可信局域网内监看时，可以通过 `-p 5900:5900` 发布端口。
+默认不会启动 VNC。示例仅监听宿主回环地址，请先在宿主设置并导出环境变量 `VNC_PASSWORD`。远程访问建议使用 SSH 隧道。
 
 不带 SWCLI 的镜像不会自动启动 SOLIDWORKS，可以直接把主程序作为容器命令运行：
 
@@ -353,13 +353,13 @@ podman run --rm \
   --name dockersw-vnc \
   -e VNC_ENABLE=true \
   -e VNC_VIEW_ONLY=false \
-  -e VNC_PASSWORD='000000' \
-  -p 5900:5900 \
+  -e "VNC_PASSWORD=${VNC_PASSWORD:?请先设置 VNC_PASSWORD}" \
+  -p 127.0.0.1:5900:5900 \
   ghcr.io/yjbeetle/sw-executable:latest-zh-cn \
   wine "C:\\Program Files\\SOLIDWORKS\\SLDWORKS.exe"
 ```
 
-请将示例密码替换为自己的密码。此时可以通过 VNC 操作 SOLIDWORKS；SOLIDWORKS 退出后
+此时可以通过 VNC 操作 SOLIDWORKS；SOLIDWORKS 退出后
 容器也会退出，并由 `--rm` 删除。带 SWCLI 的镜像由 entrypoint
 启动并管理 SOLIDWORKS；额外使用一个长期运行命令维持容器即可：
 
@@ -367,7 +367,8 @@ podman run --rm \
 podman run --rm \
   --name dockersw-vnc-cli \
   -e VNC_ENABLE=true \
-  -p 5900:5900 \
+  -e "VNC_PASSWORD=${VNC_PASSWORD:?请先设置 VNC_PASSWORD}" \
+  -p 127.0.0.1:5900:5900 \
   ghcr.io/yjbeetle/sw-executable:latest-zh-cn-cli \
   sleep infinity
 ```
