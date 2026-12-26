@@ -55,8 +55,8 @@ else
     else
         SWCLID_START_ERROR="$(mktemp "${TMPDIR:-/tmp}/swclid-start-error.XXXXXX")"
     fi
-    if swcli "${SWCLID_START_ARGS[@]}" \
-        >"${SWCLID_START_OUTPUT}" 2>"${SWCLID_START_ERROR}"; then
+    if DOCKERSW_WINE_STDERR="$SWCLID_START_ERROR" swcli "${SWCLID_START_ARGS[@]}" \
+        >"${SWCLID_START_OUTPUT}" 2>>"${SWCLID_START_ERROR}"; then
         if jq -e '.success == true and .result.health.host_connected == true' \
             "${SWCLID_START_OUTPUT}" >/dev/null; then
             cleanup_swclid_start_files

@@ -355,6 +355,7 @@ jobs:
             sw-install --help >/dev/null
             swcli document export --help | grep -- --allow-part-rebuild-1 >/dev/null
             export PYTHONPATH=/opt/swcli/src:/opt/swcli-deps/linux
+            python3 -c "from PIL import Image; import io; Image.new(\"RGB\", (2,2)).save(io.BytesIO(), format=\"PNG\")"
             python3 -c "import inspect; from swcli.sdk import Client; \
               inspect.signature(Client().document.export).bind(output=\"part.STEP\", strict=True, allow_part_rebuild_1=True)"
           '

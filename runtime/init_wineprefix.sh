@@ -15,11 +15,16 @@ echo "=========================================="
 
 # 1. 启动临时虚拟屏幕 Xvfb 供构建初始化使用
 echo "[INFO] 启动临时 Xvfb 服务 (:99)..."
-Xvfb :99 -screen 0 1024x768x24 -ac +extension GLX +render -noreset >/dev/null 2>&1 &
+Xvfb :99 -screen 0 1024x768x24 -ac +extension GLX +render -noreset &
 XVFB_PID=$!
 trap 'kill ${XVFB_PID} 2>/dev/null || true' EXIT
 export DISPLAY=:99
-sleep 1
+for attempt in {1..50}; do
+    kill -0 "$XVFB_PID"
+    if timeout 2 xdpyinfo >/dev/null 2>&1; then break; fi
+    sleep 0.2
+done
+timeout 2 xdpyinfo >/dev/null
 
 # 2. 初始化 WinePrefix
 echo "[INFO] 执行 wineboot 初始化 64 位 Windows 环境..."
@@ -61,12 +66,12 @@ wineserver -w
 # 6. 安装 pywin32 并执行注册
 echo "[INFO] 使用 Windows Python 安装 pywin32..."
 wine "C:\\Python311\\python.exe" -m pip install --no-cache-dir --upgrade pip "setuptools>=69"
-wine "C:\\Python311\\python.exe" -m pip install --no-cache-dir pywin32
+wine "C:\\Python311\\python.exe" -m pip install --no-cache-dir pywin32==312
 wineserver -w
 
 # 执行 pywin32 注册脚本（若存在）
 if [ -f "${WINEPREFIX}/drive_c/Python311/Scripts/pywin32_postinstall.py" ]; then
-    wine "C:\\Python311\\python.exe" "C:\\Python311\\Scripts\\pywin32_postinstall.py" -install >/dev/null 2>&1 || true
+    wine "C:\\Python311\\python.exe" "C:\\Python311\\Scripts\\pywin32_postinstall.py" -install
     wineserver -w
 fi
 
@@ -101,7 +106,7 @@ merge_template /opt/wine-devel/lib/wine/i386-windows "${WINEPREFIX}/drive_c/wind
 # 8. 验证环境（确保软链接替换后 Windows 核心与 pywin32 依然完好）
 echo "[INFO] 验证 Windows 核心环境与 pywin32 COM 模块..."
 wine cmd /c ver
-wine "C:\\Python311\\python.exe" -c "import win32com.client, pythoncom; print('[BUILD CHECK OK] Windows pywin32 ready')"
+wine "C:\\Python311\\python.exe" -c "import win32com.client, pythoncom; pythoncom.CoInitialize(); pythoncom.CoUninitialize(); print('[BUILD CHECK OK] Windows pywin32 ready')"
 wineserver -w
 
 echo "[SUCCESS] WinePrefix 与 Windows Python 初始化全部完成！"

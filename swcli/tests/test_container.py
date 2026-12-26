@@ -90,6 +90,34 @@ class RuntimeWrapperTests(unittest.TestCase):
         self.assertNotIn("start_daemon", script)
         self.assertIn("SWCLI_ENDPOINT", script)
 
+    def test_wine_stderr_reopens_entrypoint_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp, "wine stderr")
+            log.write_text("client\n")
+            self._run_with_fake_wine(["start"], {"DOCKERSW_WINE_STDERR": str(log)}, backend=True)
+            self.assertEqual(log.read_text(), "client\nwine diagnostic\n")
+
+    def test_invalid_display_and_custom_program_path(self):
+        script = RUNTIME_ENTRYPOINT.read_text()
+        display = script[script.index("SCREEN_NUM="):script.index("# 2.")]
+        result = subprocess.run(["bash", "-ec", """
+DISPLAY=:99999
+DISPLAY_RESOLUTION=800x600
+Xvfb() { echo broken-display >&2; return 1; }
+timeout() { return 1; }
+""" + display], capture_output=True, text=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("broken-display", result.stderr)
+        self.assertNotIn("已就绪", result.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp, "drive_c/Custom Folder/SLDWORKS.exe")
+            exe.parent.mkdir(parents=True)
+            exe.touch()
+            Path(tmp, ".dockersw-exe").symlink_to(exe.relative_to(tmp))
+            check = script[script.index("# 4."):script.index("# 5.")]
+            subprocess.run(["bash", "-ec", check + '\ntest "$SOLIDWORKS_INSTALLED" = true'],
+                           env=dict(os.environ, WINEPREFIX=tmp), check=True, capture_output=True)
+
     def _run_with_fake_wine(self, args, extra_env=None, backend=False):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
@@ -100,6 +128,7 @@ class RuntimeWrapperTests(unittest.TestCase):
             wine = binary_dir / "wine"
             wine.write_text(
                 "#!/usr/bin/env bash\n"
+                "echo 'wine diagnostic' >&2\n"
                 f"printf 'wine: PYTHONPATH=%s %s HOST_PLATFORM=%s\\n' "
                 f"\"$PYTHONPATH\" \"$*\" \"$SWCLI_HOST_PLATFORM\" > '{wine_log}'\n"
                 f"printf 'DELEGATED=%s\\n' \"${{SWCLI_DAEMON_UTILS_ACTIVE:-}}\" >> '{wine_log}'\n",

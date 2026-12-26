@@ -23,9 +23,7 @@ RUN --mount=type=secret,id=sw_serial,env=SW_SERIAL_SOLIDWORKS \
     sw-install \
         --media /mnt/sw-media \
         --log-dir /var/log/sw-install && \
-    sw_program_dir="/root/.wine/drive_c/Program Files/SOLIDWORKS" && \
-    test -d "${sw_program_dir}" && \
-    test -f "${sw_program_dir}/SLDWORKS.exe" && \
+    test -f "$WINEPREFIX/.dockersw-exe" && \
     system32="$WINEPREFIX/drive_c/windows/system32" && \
     { test ! -f "$system32/wbemprox.dll" || cmp "$system32/wbemprox.dll" "$system32/wbem/wbemprox.dll"; } && \
     rm -rf /var/log/sw-install

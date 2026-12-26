@@ -46,20 +46,27 @@ echo "========================================================="
 
 # 1. 守护启动 Xvfb 无头虚拟显示服务（COM 消息循环与 3D 渲染必需）
 SCREEN_NUM=$(echo "${DISPLAY}" | sed -E 's/.*:([0-9]+).*/\1/')
+XVFB_PID=""
 if [ ! -S "/tmp/.X11-unix/X${SCREEN_NUM}" ]; then
-    echo "[DockerSW] 正在拉起 Xvfb 虚拟屏幕 (:${SCREEN_NUM}, ${DISPLAY_RESOLUTION} 24bpp)..."
-    Xvfb ":${SCREEN_NUM}" -screen 0 "${DISPLAY_RESOLUTION}x24" -ac +extension GLX +render -noreset >/dev/null 2>&1 &
+    echo "[DockerSW] 正在拉起 Xvfb 虚拟屏幕 (${DISPLAY}, ${DISPLAY_RESOLUTION} 24bpp)..."
+    Xvfb ":${SCREEN_NUM}" -screen 0 "${DISPLAY_RESOLUTION}x24" -ac +extension GLX +render -noreset &
     XVFB_PID=$!
-    for _ in {1..20}; do
-        if [ -S "/tmp/.X11-unix/X${SCREEN_NUM}" ]; then
-            break
-        fi
-        sleep 0.2
-    done
-    echo "[DockerSW] Xvfb 虚拟屏幕 (:${SCREEN_NUM}) 已就绪 (PID: ${XVFB_PID})"
-else
-    echo "[DockerSW] 已检测到现有 X11 服务 (${DISPLAY})"
 fi
+for attempt in {1..20}; do
+    if [[ -n "$XVFB_PID" ]] && ! kill -0 "$XVFB_PID" 2>/dev/null; then
+        echo "[DockerSW][ERROR] Xvfb 提前退出 ($DISPLAY)" >&2
+        exit 1
+    fi
+    if timeout 1 xdpyinfo >/dev/null 2>&1; then
+        echo "[DockerSW] X11 虚拟屏幕已就绪 ($DISPLAY)"
+        break
+    fi
+    if (( attempt == 20 )); then
+        echo "[DockerSW][ERROR] 无法连接 X11 服务 ($DISPLAY)" >&2
+        exit 1
+    fi
+    sleep 0.2
+done
 
 # 2. 注入 VC++ / MFC 原生运行库动态链接库（若提供）
 VC_DLLS_DIR="${VC_DLLS_DIR:-/opt/vc_redist_dlls}"
@@ -92,8 +99,11 @@ echo "[DockerSW] 正在配置 Windows 界面字体回退..."
 /usr/local/lib/sw-runtime/configure_ui_fonts.sh
 
 # 4. 验证 SolidWorks 主程序目录
-C_SW_TARGET="${WINEPREFIX}/drive_c/Program Files/SOLIDWORKS"
-if [ -f "${C_SW_TARGET}/SLDWORKS.exe" ]; then
+SW_EXE="${WINEPREFIX}/drive_c/Program Files/SOLIDWORKS/SLDWORKS.exe"
+if [[ -L "$WINEPREFIX/.dockersw-exe" ]]; then
+    SW_EXE="$WINEPREFIX/.dockersw-exe"
+fi
+if [ -f "$SW_EXE" ]; then
     export SOLIDWORKS_INSTALLED=true
     echo "[DockerSW] 验证主程序: SLDWORKS.exe 存在"
 else
@@ -144,8 +154,7 @@ if is_enabled "${VNC_ENABLE}"; then
     fi
     if [ -n "${VNC_PASSWORD}" ]; then
         VNC_PASSWORD_FILE=/tmp/x11vnc.pass
-        umask 077
-        x11vnc -storepasswd "${VNC_PASSWORD}" "${VNC_PASSWORD_FILE}" >/dev/null
+        (umask 077; x11vnc -storepasswd "${VNC_PASSWORD}" "${VNC_PASSWORD_FILE}" >/dev/null)
         VNC_ARGS+=(-rfbauth "${VNC_PASSWORD_FILE}")
     else
         VNC_ARGS+=(-nopw)

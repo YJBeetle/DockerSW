@@ -24,9 +24,14 @@ verify_sha256() {
 
 install_verified() {
     local source="$1" destination="$2" expected="$3"
-    verify_sha256 "${source}" "${expected}"
+    if [[ "$phase" == verify ]]; then
+        verify_sha256 "$source" "$expected"
+        return
+    fi
     mkdir -p "$(dirname "${destination}")"
-    install -m 0644 "${source}" "${destination}"
+    if ! cmp -s "${source}" "${destination}"; then
+        install -m 0644 "${source}" "${destination}"
+    fi
     verify_sha256 "${destination}" "${expected}"
 }
 
@@ -35,20 +40,22 @@ install_verified() {
     exit 1
 }
 
-install_verified "${ASSET_DIR}/libmono-2.0-x86.dll" \
-    "${MONO_ROOT}/bin/libmono-2.0-x86.dll" "${MONO_PATCH_SHA256}"
-install_verified "${ASSET_DIR}/libmono-2.0-x86_64.dll" \
-    "${MONO_ROOT}/bin/libmono-2.0-x86_64.dll" "${MONO_X64_SHA256}"
-install_verified "${ASSET_DIR}/mscorlib.dll" \
-    "${MONO_ROOT}/lib/mono/4.5/mscorlib.dll" "${MONO_MSCORLIB_SHA256}"
-install_verified "${ASSET_DIR}/regasm-x86.exe" \
-    "${WINEPREFIX}/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/regasm.exe" \
-    "${MONO_REGASM_X86_SHA256}"
-install_verified "${ASSET_DIR}/regasm-x86_64.exe" \
-    "${WINEPREFIX}/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/regasm.exe" \
-    "${MONO_REGASM_X64_SHA256}"
-install_verified "${ASSET_DIR}/stdole.dll" \
-    "${WINEPREFIX}/drive_c/Program Files/Common Files/SOLIDWORKS Shared/stdole.dll" \
-    "${STDOLE_DLL_SHA256}"
+for phase in verify install; do
+    install_verified "${ASSET_DIR}/libmono-2.0-x86.dll" \
+        "${MONO_ROOT}/bin/libmono-2.0-x86.dll" "${MONO_PATCH_SHA256}"
+    install_verified "${ASSET_DIR}/libmono-2.0-x86_64.dll" \
+        "${MONO_ROOT}/bin/libmono-2.0-x86_64.dll" "${MONO_X64_SHA256}"
+    install_verified "${ASSET_DIR}/mscorlib.dll" \
+        "${MONO_ROOT}/lib/mono/4.5/mscorlib.dll" "${MONO_MSCORLIB_SHA256}"
+    install_verified "${ASSET_DIR}/regasm-x86.exe" \
+        "${WINEPREFIX}/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/regasm.exe" \
+        "${MONO_REGASM_X86_SHA256}"
+    install_verified "${ASSET_DIR}/regasm-x86_64.exe" \
+        "${WINEPREFIX}/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/regasm.exe" \
+        "${MONO_REGASM_X64_SHA256}"
+    install_verified "${ASSET_DIR}/stdole.dll" \
+        "${WINEPREFIX}/drive_c/Program Files/Common Files/SOLIDWORKS Shared/stdole.dll" \
+        "${STDOLE_DLL_SHA256}"
+done
 
 echo "Wine ${WINE_VERSION}, Wine-Mono ${WINE_MONO_VERSION}, shared x86/x64 CCW, stdcall and managed COM registration assets are ready."

@@ -472,7 +472,7 @@ elif program == "wineserver":
         )
         self.assertLess(
             entrypoint.index("/usr/local/lib/sw-runtime/configure_ui_fonts.sh"),
-            entrypoint.index('C_SW_TARGET="${WINEPREFIX}/drive_c/Program Files/SOLIDWORKS"'),
+            entrypoint.index('SW_EXE="${WINEPREFIX}/drive_c/Program Files/SOLIDWORKS/SLDWORKS.exe"'),
         )
         self.assertIn("NotoSansCJK-Regular.ttc,Noto Sans CJK SC", font_script)
         self.assertIn("/v 'MS Shell Dlg'", font_script)

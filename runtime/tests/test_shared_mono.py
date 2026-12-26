@@ -73,12 +73,16 @@ class SharedMonoTests(unittest.TestCase):
             def run():
                 return subprocess.run(['bash', str(ROOT / 'prepare_managed_com.sh')], env=env,
                                       capture_output=True, text=True, timeout=30)
+            snapshots = []
             for _ in range(2):
                 result = run()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 for architecture in ('x86', 'x86_64'):
                     name = 'libmono-2.0-' + architecture + '.dll'
                     self.assertEqual((mono / 'bin' / name).read_bytes(), (assets / name).read_bytes())
+                snapshots.append({f: (f.stat().st_ino, f.stat().st_mtime_ns) for f in prefix.rglob("*") if f.is_file()})
+            self.assertEqual(6, len(snapshots[0]))
+            self.assertEqual(*snapshots)
             previous = (mono / 'bin/libmono-2.0-x86_64.dll').read_bytes()
             (assets / 'libmono-2.0-x86_64.dll').write_bytes(b'corrupt')
             result = run()

@@ -141,6 +141,7 @@ RUN dpkg --add-architecture i386 && \
         gnupg \
         xvfb \
         openbox \
+        x11-utils \
         x11vnc \
         libgl1-mesa-dri \
         mesa-utils \
@@ -206,6 +207,7 @@ RUN --mount=type=bind,from=wine-unix-builder,source=/build/probes,target=/mnt/wi
     rm -rf /var/lib/apt/lists/* && \
     bash /mnt/runtime/fetch_managed_com.sh && \
     wget -q "https://www.python.org/ftp/python/${PYTHON_VERSION}/python-${PYTHON_VERSION}-amd64.exe" -O /tmp/python-installer.exe && \
+    echo "5ee42c4eee1e6b4464bb23722f90b45303f79442df63083f05322f1785f5fdde  /tmp/python-installer.exe" | sha256sum -c - && \
     bash /mnt/runtime/init_wineprefix.sh && \
     { timeout --foreground 120 wine /mnt/wine-probes/msxml-schema.exe > /tmp/msxml-schema-probe.log 2>&1 || \
         { probe_status=$?; cat /tmp/msxml-schema-probe.log >&2; exit "${probe_status}"; }; } && \

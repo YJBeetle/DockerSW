@@ -515,5 +515,7 @@ install_wpf_themes
 
 chmod -R go-rwx "${LOG_DIR}" 2>/dev/null || true
 
+# Keep the discovered path relative so a mounted prefix remains portable.
+ln -sfnT "${SW_EXE#"$WINEPREFIX"/}" "$WINEPREFIX/.dockersw-exe"
 info "SOLIDWORKS installation completed and SLDWORKS.exe was verified."
 info "Installation logs remain private at ${LOG_DIR}."

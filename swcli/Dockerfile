@@ -5,7 +5,7 @@ FROM python:3.11-slim AS swcli-dependencies
 # Bundle each platform's wheels in the payload, without rebuilding SOLIDWORKS.
 RUN python -m pip install --no-cache-dir --only-binary=:all: \
         --python-version 310 --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 \
-        --target /deps/linux 'jsonschema>=4.18' 'mcp==1.30.0' && \
+        --target /deps/linux 'jsonschema>=4.18' 'mcp==1.30.0' 'Pillow>=10.4' && \
     python -m pip install --no-cache-dir --only-binary=:all: \
         --python-version 311 --platform win_amd64 \
         --target /deps/windows 'jsonschema>=4.18'
