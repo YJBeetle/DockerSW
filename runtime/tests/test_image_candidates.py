@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RESOLVE = "Resolve image names"
 CHECK = "Check if images are already verified and built for this commit"
-PUBLISH = "Publish verified CLI images & promote atomically"
+PUBLISH = "Publish verified CLI images and verify release tags"
 SHA_TAG = "sha-1234567"
 REPOSITORIES = {
     "runtime": "ghcr.io/yjbeetle/sw-runtime",
@@ -43,7 +43,7 @@ class ImageCandidateTests(unittest.TestCase):
             if line and not line.startswith("#")
         ]
         executable = f"#!{sys.executable}\n" + textwrap.dedent("""
-            import json, os, sys
+            import json, os, sys, hashlib
             from pathlib import Path
 
             role = Path(sys.argv[0]).name
@@ -53,14 +53,42 @@ class ImageCandidateTests(unittest.TestCase):
             if role == 'git' and args == ['rev-parse', '--short=7', 'HEAD']:
                 print('1234567')
                 sys.exit(0)
+            env = os.environ
+            if role == 'git' and args[0] == 'ls-remote':
+                print(env.get('FAKE_HEAD', env['GITHUB_SHA']))
+                sys.exit(0)
             if role != 'docker':
                 sys.exit(98)
-            if args[:2] == ['manifest', 'inspect']:
-                missing = args[2] == os.environ.get('FAKE_MISSING_IMAGE')
-                sys.exit(0 if os.environ['FAKE_IMAGES_EXIST'] == 'true' and not missing else 1)
+            receipt = Path(env['RUNNER_TEMP']) / 'receipt'
+            if args[:3] == ['buildx', 'imagetools', 'inspect']:
+                tag = args[3]
+                if env['FAKE_IMAGES_EXIST'] != 'true' or tag == env.get('FAKE_MISSING_IMAGE'):
+                    sys.exit(1)
+                alias = receipt.parent / tag.split(':')[-1]
+                if not ':sha-' in tag:
+                    value = json.loads(alias.read_text())[tag]
+                    if env.get('FAKE_BAD_ALIAS'):
+                        value = 'sha256:' + '0'*64
+                else:
+                    value = 'sha256:' + hashlib.sha256((tag + env.get('FAKE_VERSION', '')).encode()).hexdigest()
+                print(json.dumps({'digest': value}))
+                sys.exit(0)
+            if args[0] == 'pull':
+                sys.exit(0 if receipt.exists() else 1)
+            if args[:2] == ['image','inspect']:
+                print(receipt.read_text())
+                sys.exit(0)
+            if '--label' in args:
+                key, value = args[args.index('--label')+1].split('=', 1)
+                receipt.write_text(json.dumps({key:value}))
+                sys.exit(0)
             if args[:2] == ['buildx', 'build'] and '--push' in args:
                 sys.exit(23 if os.environ.get('FAKE_BUILD_FAILURE') == 'true' else 0)
             if args[:3] == ['buildx', 'imagetools', 'create']:
+                tag = args[args.index('--tag')+1]
+                path = receipt.parent / tag.split(':')[-1]
+                prior = json.loads(path.read_text()) if path.exists() else {}
+                path.write_text(json.dumps({**prior,tag:args[-1].split('@')[1]}))
                 sys.exit(0)
             if args[:1] == ['push']:
                 sys.exit(0)
@@ -75,6 +103,10 @@ class ImageCandidateTests(unittest.TestCase):
             **os.environ,
             "PATH": str(self.fake_bin) + os.pathsep + os.environ.get("PATH", ""),
             "FAKE_TRACE": str(self.trace),
+            "GITHUB_SHA": "1234567" + "a"*33,
+            "SWCLI_RUNTIME_SUITE": "full",
+            "SW_MEDIA_PATH": "media", "SW_ASSETS_PATH": "assets",
+            "SW_FONTS_PATH": "fonts", "SW_CUSTOM_FONTS_PATH": "custom",
             "FAKE_IMAGES_EXIST": "true",
             "GITHUB_ENV": str(self.github_env),
             "GITHUB_OUTPUT": str(self.github_output),
@@ -106,7 +138,7 @@ class ImageCandidateTests(unittest.TestCase):
             env={**self.environment, **environment},
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=90,
             check=False,
         )
 
@@ -145,7 +177,7 @@ class ImageCandidateTests(unittest.TestCase):
         return [
             call[call.index("-t") + 1]
             for call in self.docker_calls()
-            if call[:2] == ["buildx", "build"]
+            if call[:2] == ["buildx", "build"] and "--label" not in call
         ]
 
     def assert_success(self, result):
@@ -166,7 +198,9 @@ class ImageCandidateTests(unittest.TestCase):
         actual = {}
         for call in self.promotions():
             self.assertIn("--prefer-index=false", call)
-            source = call[-1]
+            import hashlib
+            sources = {tag.split(":")[0] + "@sha256:" + hashlib.sha256(tag.encode()).hexdigest(): tag for tag in expected}
+            source = sources[call[-1]]
             self.assertNotIn(source, actual, "Each source must be promoted only once")
             actual[source] = {call[index + 1] for index, arg in enumerate(call) if arg == "--tag"}
         self.assertEqual(expected, actual)
@@ -239,6 +273,8 @@ class ImageCandidateTests(unittest.TestCase):
             with self.subTest(branch=branch):
                 self.assert_success(self.resolve(GITHUB_EVENT_NAME="push", GITHUB_REF_NAME=branch))
                 self.assertEqual("true", self.environment["SW_PROMOTE_IMAGES"])
+                self.assert_success(self.run_step(PUBLISH))
+                self.trace.unlink()
                 self.assert_success(self.run_step(CHECK))
                 self.assertEqual("true", self.values(self.github_output)["already_verified"])
                 self.assert_promoted_aliases(branch, ["zh-cn", "ja"])
@@ -259,6 +295,8 @@ class ImageCandidateTests(unittest.TestCase):
             with self.subTest(branch=branch):
                 self.assert_success(self.resolve(GITHUB_REF_NAME=branch, SW_REQUEST_PROMOTION="true"))
                 self.assertEqual("true", self.environment["SW_PROMOTE_IMAGES"])
+                self.assert_success(self.run_step(PUBLISH))
+                self.trace.unlink()
                 self.assert_success(self.run_step(CHECK))
                 self.assertEqual("true", self.values(self.github_output)["already_verified"])
                 self.assert_promoted_aliases(branch, ["zh-cn", "ja"])
@@ -294,6 +332,22 @@ class ImageCandidateTests(unittest.TestCase):
         self.assert_success(self.run_step(CHECK, force_rebuild=True))
         self.assertEqual("false", self.values(self.github_output)["already_verified"])
         self.assertEqual([], self.promotions())
+
+    def test_receipt_and_digests_required(self):
+        self.assert_success(self.resolve(GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="main"))
+        self.assert_success(self.run_step(CHECK))
+        self.assertEqual("false", self.values(self.github_output)["already_verified"])
+        self.assertEqual([], self.promotions())
+        self.assert_success(self.run_step(PUBLISH))
+        self.trace.unlink()
+        for options in (dict(FAKE_VERSION="replaced"), dict(SW_FONTS_PATH="new")):
+            self.assert_success(self.run_step(CHECK, **options))
+            self.assertEqual("false", self.values(self.github_output)["already_verified"])
+            self.assertEqual([], self.promotions())
+        self.assertNotEqual(0, self.run_step(CHECK, FAKE_HEAD="advanced").returncode)
+        self.assertEqual([], self.promotions())
+        self.assertNotEqual(0, self.run_step(CHECK, FAKE_BAD_ALIAS="1").returncode)
+        self.assertEqual(1, len(self.promotions()))
 
     def test_missing_localized_cli_image_cannot_use_release_fast_path(self):
         self.assert_success(self.resolve(GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="main"))

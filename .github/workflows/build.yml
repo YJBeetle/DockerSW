@@ -373,83 +373,10 @@ jobs:
         run: |
           set -Eeuo pipefail
           force="${{ inputs.force_rebuild || 'false' }}"
-          target_tag="${GITHUB_REF_NAME}"
-
-          all_images_exist=true
-          for image in \
-            "${SW_PREINSTALLED_IMAGE}" \
-            "${SW_PREINSTALLED_CLI_IMAGE}" \
-            "${SW_EXECUTABLE_IMAGE}" \
-            "${SW_EXECUTABLE_CLI_IMAGE}"; do
-            docker manifest inspect "${image}" >/dev/null 2>&1 \
-              || all_images_exist=false
-          done
-          while IFS=$'\t' read -r language_tag _; do
-            for repository in "${SW_PREINSTALLED_REPO}" "${SW_EXECUTABLE_REPO}"; do
-              docker manifest inspect "${repository}:${SW_IMAGE_SHA_TAG}-${language_tag}" >/dev/null 2>&1 \
-                || all_images_exist=false
-              docker manifest inspect "${repository}:${SW_IMAGE_SHA_TAG}-${language_tag}-cli" >/dev/null 2>&1 \
-                || all_images_exist=false
-            done
-          done < "${SW_LANGUAGE_PLAN}"
-
-          # Candidate acceptance always produces fresh CAD receipts, while still
-          # reusing build/installation layers below. Existing tags alone are not
-          # a receipt for this candidate run.
-          if [ "${SW_PROMOTE_IMAGES}" = "true" ] && [ "${force}" != "true" ] && [ "${all_images_exist}" = "true" ]; then
-            echo "[CI fast-path] 检测到当前提交 (${SW_IMAGE_SHA_TAG}) 的英文及本地化镜像均已完成验证！"
-            echo "[CI fast-path] 跳过 30+ 分钟的 ISO 挂载、预安装与冒烟测试，秒级晋升标签..."
-
-            if [ "${SW_PROMOTE_IMAGES}" = "true" ]; then
-              promote_image() {
-                local source_image="$1"
-                local branch_tag="$2"
-                local latest_tag="$3"
-                local -a tags=(--tag "${branch_tag}")
-                if [ "${target_tag}" = "main" ]; then
-                  tags=(--tag "${latest_tag}")
-                fi
-                docker buildx imagetools create --prefer-index=false \
-                  "${tags[@]}" "${source_image}"
-              }
-
-              echo "[CI fast-path] 晋升分支标签: ${target_tag}..."
-              promote_image "${SW_RUNTIME_IMAGE}" \
-                "${SW_RUNTIME_REPO}:${target_tag}" "${SW_RUNTIME_REPO}:latest"
-              promote_image "${SW_RUNTIME_CLI_IMAGE}" \
-                "${SW_RUNTIME_REPO}:${target_tag}-cli" "${SW_RUNTIME_REPO}:latest-cli"
-              promote_image "${SW_PREINSTALLED_IMAGE}" \
-                "${SW_PREINSTALLED_REPO}:${target_tag}" "${SW_PREINSTALLED_REPO}:latest"
-              promote_image "${SW_PREINSTALLED_CLI_IMAGE}" \
-                "${SW_PREINSTALLED_REPO}:${target_tag}-cli" "${SW_PREINSTALLED_REPO}:latest-cli"
-              promote_image "${SW_EXECUTABLE_IMAGE}" \
-                "${SW_EXECUTABLE_REPO}:${target_tag}" "${SW_EXECUTABLE_REPO}:latest"
-              promote_image "${SW_EXECUTABLE_CLI_IMAGE}" \
-                "${SW_EXECUTABLE_REPO}:${target_tag}-cli" "${SW_EXECUTABLE_REPO}:latest-cli"
-              while IFS=$'\t' read -r language_tag _; do
-                promote_image \
-                  "${SW_PREINSTALLED_REPO}:${SW_IMAGE_SHA_TAG}-${language_tag}" \
-                  "${SW_PREINSTALLED_REPO}:${target_tag}-${language_tag}" \
-                  "${SW_PREINSTALLED_REPO}:latest-${language_tag}"
-                promote_image \
-                  "${SW_PREINSTALLED_REPO}:${SW_IMAGE_SHA_TAG}-${language_tag}-cli" \
-                  "${SW_PREINSTALLED_REPO}:${target_tag}-${language_tag}-cli" \
-                  "${SW_PREINSTALLED_REPO}:latest-${language_tag}-cli"
-                promote_image \
-                  "${SW_EXECUTABLE_REPO}:${SW_IMAGE_SHA_TAG}-${language_tag}" \
-                  "${SW_EXECUTABLE_REPO}:${target_tag}-${language_tag}" \
-                  "${SW_EXECUTABLE_REPO}:latest-${language_tag}"
-                promote_image \
-                  "${SW_EXECUTABLE_REPO}:${SW_IMAGE_SHA_TAG}-${language_tag}-cli" \
-                  "${SW_EXECUTABLE_REPO}:${target_tag}-${language_tag}-cli" \
-                  "${SW_EXECUTABLE_REPO}:latest-${language_tag}-cli"
-              done < "${SW_LANGUAGE_PLAN}"
-            fi
-
-            echo "already_verified=true" >> "${GITHUB_OUTPUT}"
+          if [[ "$SW_PROMOTE_IMAGES" == true && "$force" != true ]]; then
+            python3 .github/promote.py reuse
           else
-            echo "[CI] 镜像未验证或需要全量重构，继续执行预装与冒烟测试..."
-            echo "already_verified=false" >> "${GITHUB_OUTPUT}"
+            echo "already_verified=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Resolve reusable SOLIDWORKS installation image
@@ -1099,7 +1026,7 @@ jobs:
               sudo find -P "${evidence_dir}" -type f -exec chmod a+r {} +
             fi
           done
-      - name: Publish verified CLI images & promote atomically
+      - name: Publish verified CLI images and verify release tags
         id: publish
         if: success() && steps.smoke-generic.outcome == 'success' && steps.smoke-visible.outcome == 'success' && env.SWCLI_RUNTIME_SUITE == 'full'
         shell: bash
@@ -1143,52 +1070,8 @@ jobs:
               "${SW_EXECUTABLE_REPO}:buildcache-${language_tag}-cli"
           done < "${SW_LANGUAGE_BUILD_PLAN}"
 
-          target_tag="${GITHUB_REF_NAME}"
-          if [ "${SW_PROMOTE_IMAGES}" = "true" ]; then
-            promote_image() {
-              local source_image="$1"
-              local branch_tag="$2"
-              local latest_tag="$3"
-              local -a tags=(--tag "${branch_tag}")
-              if [ "${target_tag}" = "main" ]; then
-                tags=(--tag "${latest_tag}")
-              fi
-              docker buildx imagetools create --prefer-index=false \
-                "${tags[@]}" "${source_image}"
-            }
-
-            echo "[CI promote] Promoting verified tags for ${target_tag}..."
-            promote_image "${SW_RUNTIME_IMAGE}" \
-              "${SW_RUNTIME_REPO}:${target_tag}" "${SW_RUNTIME_REPO}:latest"
-            promote_image "${SW_RUNTIME_CLI_IMAGE}" \
-              "${SW_RUNTIME_REPO}:${target_tag}-cli" "${SW_RUNTIME_REPO}:latest-cli"
-            promote_image "${SW_PREINSTALLED_IMAGE}" \
-              "${SW_PREINSTALLED_REPO}:${target_tag}" "${SW_PREINSTALLED_REPO}:latest"
-            promote_image "${SW_PREINSTALLED_CLI_IMAGE}" \
-              "${SW_PREINSTALLED_REPO}:${target_tag}-cli" "${SW_PREINSTALLED_REPO}:latest-cli"
-            promote_image "${SW_EXECUTABLE_IMAGE}" \
-              "${SW_EXECUTABLE_REPO}:${target_tag}" "${SW_EXECUTABLE_REPO}:latest"
-            promote_image "${SW_EXECUTABLE_CLI_IMAGE}" \
-              "${SW_EXECUTABLE_REPO}:${target_tag}-cli" "${SW_EXECUTABLE_REPO}:latest-cli"
-
-            while IFS=$'\t' read -r language_tag _; do
-              promote_image \
-                "${SW_PREINSTALLED_REPO}:${SW_IMAGE_SHA_TAG}-${language_tag}" \
-                "${SW_PREINSTALLED_REPO}:${target_tag}-${language_tag}" \
-                "${SW_PREINSTALLED_REPO}:latest-${language_tag}"
-              promote_image \
-                "${SW_PREINSTALLED_REPO}:${SW_IMAGE_SHA_TAG}-${language_tag}-cli" \
-                "${SW_PREINSTALLED_REPO}:${target_tag}-${language_tag}-cli" \
-                "${SW_PREINSTALLED_REPO}:latest-${language_tag}-cli"
-              promote_image \
-                "${SW_EXECUTABLE_REPO}:${SW_IMAGE_SHA_TAG}-${language_tag}" \
-                "${SW_EXECUTABLE_REPO}:${target_tag}-${language_tag}" \
-                "${SW_EXECUTABLE_REPO}:latest-${language_tag}"
-              promote_image \
-                "${SW_EXECUTABLE_REPO}:${SW_IMAGE_SHA_TAG}-${language_tag}-cli" \
-                "${SW_EXECUTABLE_REPO}:${target_tag}-${language_tag}-cli" \
-                "${SW_EXECUTABLE_REPO}:latest-${language_tag}-cli"
-            done < "${SW_LANGUAGE_BUILD_PLAN}"
+          if [[ "$SW_PROMOTE_IMAGES" == true ]]; then
+            python3 .github/promote.py record
           else
             echo "[CI candidate] Verified SHA images retained; release aliases unchanged."
           fi

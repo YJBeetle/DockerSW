@@ -67,7 +67,7 @@ swcli-payload                   高频：SWCLI 源码 + CLI 包装与 daemon ent
         └── 由以上所有 -cli 镜像共享同一内容层
 ```
 
-GHCR 只保留 `sw-runtime`、`sw-preinstalled`、`sw-executable` 三个 package。无后缀标签是可独立运行但不含 SWCLI 的默认镜像，例如 `sha-xxxxxxx`、`2025` 和 `latest`；同一镜像加入 SWCLI 后使用对应的 `-cli` 标签，例如 `sha-xxxxxxx-cli`、`2025-cli` 和 `latest-cli`。本地化镜像将语言 tag 放在 `-cli` 之前，例如 `latest-zh-cn` 与 `latest-zh-cn-cli`。不可变 SHA 候选可按构建依赖顺序提前发布；所有可变标签仍须等待对应 `sw-executable:*cli` 完成真实导出后原子晋升。
+GHCR 只保留 `sw-runtime`、`sw-preinstalled`、`sw-executable` 三个 package。无后缀标签是可独立运行但不含 SWCLI 的默认镜像，例如 `sha-xxxxxxx`、`2025` 和 `latest`；同一镜像加入 SWCLI 后使用对应的 `-cli` 标签，例如 `sha-xxxxxxx-cli`、`2025-cli` 和 `latest-cli`。本地化镜像将语言 tag 放在 `-cli` 之前，例如 `latest-zh-cn` 与 `latest-zh-cn-cli`。SHA 候选可按构建依赖顺序提前发布；所有可变标签仍须等待对应 `sw-executable:*cli` 完成真实导出后按 digest 逐项晋升。
 
 ## 安装 SOLIDWORKS
 
@@ -165,7 +165,7 @@ Arial Unicode MS（文件名为 `ARIALUNI.ttf`），再从
    - 执行无人值守安装生成 `sw-preinstalled`，再加入当前 SWCLI payload 生成 `sw-preinstalled:*cli`；
    - 就地构建 `sw-executable` 与 `sw-executable:*cli`，后者执行真实 CAD 导出冒烟测试（验证 6 个 STEP、PDF、DWG 输出）；
    - 六个英文镜像及本地化变体分别使用 GHCR registry cache；仅修改 SWCLI 时会复用 Wine、SOLIDWORKS 安装、语言资源与测试运行时层；
-   - 默认镜像与 CLI 镜像的 SHA 候选按后续 `FROM` 依赖顺序发布；**原子晋升发布**仍只在冒烟测试通过后为两套镜像晋升。主分支只更新 `:latest` 系列，年份分支只更新对应年份系列，包含 CLI 和本地化变体。旧 `:main` 系列停用。
+   - 默认镜像与 CLI 镜像的 SHA 候选按后续 `FROM` 依赖顺序发布；完整验证通过后在 sw-runtime 保存 verified 标签，记录完整提交、构建输入指纹、语言和各镜像 digest。快速晋升须匹配该记录。发布前校验远端分支，逐项更新并回读标签，中断后可重跑修复部分更新。主分支只更新 `:latest` 系列，年份分支只更新对应年份系列，包含 CLI 和本地化变体。旧 `:main` 系列停用。
 
 ### Google Drive Secret 配置
 

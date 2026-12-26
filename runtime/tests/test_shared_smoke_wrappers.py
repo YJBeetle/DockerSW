@@ -146,7 +146,7 @@ class SharedSmokeWrapperTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/build.yml").read_text()
         self.assertIn("SWCLI_RUNTIME_SUITE: full", workflow)
         self.assertNotIn("runtime_suite:", workflow)
-        publish = workflow.split("- name: Publish verified CLI images & promote atomically", 1)[1]
+        publish = workflow.split("- name: Publish verified CLI images and verify release tags", 1)[1]
         self.assertIn("env.SWCLI_RUNTIME_SUITE == 'full'", publish.split("run:", 1)[0])
         self.assertIn("steps.smoke-visible.outcome == 'success'", publish.split("run:", 1)[0])
 

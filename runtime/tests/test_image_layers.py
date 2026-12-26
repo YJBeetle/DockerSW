@@ -217,16 +217,6 @@ class ImageLayeringTests(unittest.TestCase):
 
     def test_default_and_cli_tag_contract_is_complete(self) -> None:
         workflow = self.read(".github/workflows/build.yml")
-        for repository_variable in (
-            "SW_RUNTIME_REPO",
-            "SW_PREINSTALLED_REPO",
-            "SW_EXECUTABLE_REPO",
-        ):
-            self.assertIn(f'${{{repository_variable}}}:latest', workflow)
-            self.assertIn(f'${{{repository_variable}}}:latest-cli', workflow)
-            self.assertIn(f'${{{repository_variable}}}:${{target_tag}}', workflow)
-            self.assertIn(f'${{{repository_variable}}}:${{target_tag}}-cli', workflow)
-
         for assignment in (
             'SW_RUNTIME_IMAGE=${SW_RUNTIME_REPO}:sha-${commit_sha}',
             'SW_RUNTIME_CLI_IMAGE=${SW_RUNTIME_REPO}:sha-${commit_sha}-cli',
@@ -242,7 +232,7 @@ class ImageLayeringTests(unittest.TestCase):
     def test_cli_publish_reuses_buildkit_layers_and_combines_promotions(self) -> None:
         workflow = self.read(".github/workflows/build.yml")
         publish_step = workflow.split(
-            "- name: Publish verified CLI images & promote atomically", maxsplit=1
+            "- name: Publish verified CLI images and verify release tags", maxsplit=1
         )[1].split("- name: Show storage usage", maxsplit=1)[0]
 
         self.assertIn("publish_cli_image()", publish_step)
@@ -251,8 +241,8 @@ class ImageLayeringTests(unittest.TestCase):
         self.assertIn('--build-arg "PAYLOAD_IMAGE=${SW_RUNTIME_PAYLOAD_IMAGE}"', publish_step)
         self.assertNotIn('docker push "${SW_PREINSTALLED_CLI_IMAGE}"', workflow)
         self.assertNotIn('docker push "${SW_EXECUTABLE_CLI_IMAGE}"', workflow)
-        self.assertEqual(workflow.count("promote_image()"), 2)
-        self.assertEqual(workflow.count('tags=(--tag "${latest_tag}")'), 2)
+        self.assertIn("python3 .github/promote.py record", publish_step)
+        self.assertIn("python3 .github/promote.py reuse", workflow)
 
     def test_disk_cleanup_only_runs_below_the_required_capacity(self) -> None:
         workflow = self.read(".github/workflows/build.yml")
@@ -427,8 +417,6 @@ class ImageLayeringTests(unittest.TestCase):
         )
         self.assertIn("${SW_IMAGE_SHA_TAG}-${language_tag}", workflow)
         self.assertIn("${SW_IMAGE_SHA_TAG}-${language_tag}-cli", workflow)
-        self.assertIn(":latest-${language_tag}", workflow)
-        self.assertIn(":latest-${language_tag}-cli", workflow)
 
         localized_smoke = self.read("smoke-test/export-localized.sh")
         self.assertIn("FontSubstitutes", localized_smoke)
