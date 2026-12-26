@@ -154,30 +154,21 @@ class ImageLayeringTests(unittest.TestCase):
     def test_real_smoke_delegates_shared_assertions_and_keeps_delivery_gates(self) -> None:
         export_script = self.read("smoke-test/export.sh")
         modeling_script = self.read("smoke-test/verify-swcli.sh")
-        driving_script = self.read("smoke-test/verify-driving.sh")
-        toolbox_script = self.read("smoke-test/verify-toolbox.sh")
         self.assertNotIn("verify-swcli.sh", export_script)
-        self.assertNotIn("verify-driving", export_script)
         self.assertIn("verify-runtime-sets.py", modeling_script)
-        self.assertIn("verify-driving-dimensions.py", driving_script)
-        self.assertIn("verify-toolbox.py", toolbox_script)
-        self.assertIn("--require-toolbox", toolbox_script)
-        self.assertNotIn("--inventory-only", toolbox_script)
-        self.assertIn('--after-modeling "${modeling_record}"', driving_script)
-        for script in (modeling_script, driving_script):
-            self.assertIn("--cli-command /usr/local/bin/swcli", script)
-            self.assertIn('--host-output-dir "$(winepath -w', script)
-            self.assertIn("SW_SMOKE_EVIDENCE_DIR", script)
-            for duplicate in ("jq ", "document lease", "feature extrude", "document export"):
-                self.assertNotIn(duplicate, script)
-        for script in (export_script, modeling_script, driving_script, toolbox_script):
+        self.assertIn("--cli-command /usr/local/bin/swcli", modeling_script)
+        self.assertIn('--host-output-dir "$(winepath -w', modeling_script)
+        self.assertIn("SW_SMOKE_EVIDENCE_DIR", modeling_script)
+        for duplicate in ("jq ", "document lease", "feature extrude", "document export"):
+            self.assertNotIn(duplicate, modeling_script)
+        for script in (export_script, modeling_script):
             for mutation in ("swcli daemon start", "swcli daemon restart", "swcli daemon stop"):
                 self.assertNotIn(mutation, script)
         workflow = self.read(".github/workflows/build.yml")
         self.assertIn("smoke-test/*.sh", workflow)
         self.assertIn("verify-swcli.sh /root/.wine/drive_c /ci-smoke/runtime-sets", workflow)
-        self.assertNotIn("bash /opt/dockersw-smoke/verify-driving.sh", workflow)
-        self.assertNotIn("bash /opt/dockersw-smoke/verify-toolbox.sh", workflow)
+        self.assertNotIn("verify-driving.sh", workflow)
+        self.assertNotIn("verify-toolbox.sh", workflow)
         self.assertIn("--env SW_SMOKE_EVIDENCE_DIR=/ci-smoke", workflow)
         expected_outputs = workflow.split("expected_outputs=(", maxsplit=1)[1].split(")", maxsplit=1)[0]
         self.assertEqual(expected_outputs.count('"'), 12)

@@ -135,14 +135,11 @@ class SharedSmokeWrapperTests(unittest.TestCase):
 
     def test_suite_is_forwarded_without_weakening_default_promotion(self):
         for suite in ("core", "full"):
-            for script, args in (("verify-swcli.sh", (str(self.workspace),)),
-                                 ("verify-driving.sh", ("/proof/modeling.json",))):
-                with self.subTest(suite=suite, script=script):
-                    result = self.run_wrapper(script, *args, SWCLI_RUNTIME_SUITE=suite)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(self.value("--suite"), suite)
-                    if script == "verify-swcli.sh":
-                        self.assertEqual("--drawing-template" in self.call()["args"], suite == "full")
+            with self.subTest(suite=suite):
+                result = self.run_wrapper("verify-swcli.sh", str(self.workspace), SWCLI_RUNTIME_SUITE=suite)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.value("--suite"), suite)
+                self.assertEqual("--drawing-template" in self.call()["args"], suite == "full")
         workflow = (ROOT / ".github/workflows/build.yml").read_text()
         self.assertIn("SWCLI_RUNTIME_SUITE: full", workflow)
         self.assertNotIn("runtime_suite:", workflow)
@@ -188,46 +185,20 @@ class SharedSmokeWrapperTests(unittest.TestCase):
         self.assertEqual(self.value("--drawing-template"),
                          "C:\\mapped" + str(other.resolve()).replace("/", "\\"))
 
-    def test_driving_requires_and_forwards_predecessor_record(self):
-        record = str(self.evidence / "modeling/modeling.json")
-        result = self.run_wrapper("verify-driving.sh", record)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.value("--after-modeling"), record)
-        self.assertEqual(
-            self.call()["args"][0], "/opt/swcli/scripts/ci/verify-driving-dimensions.py"
-        )
-        self.assertTrue(Path(self.value("--output-dir")).is_dir())
-        self.trace.unlink()
-        missing = self.run_wrapper("verify-driving.sh")
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("MODELING_JSON", missing.stderr)
-        self.assertFalse(self.trace.exists())
-
     def test_shared_failure_propagates_without_retry_or_suppressing_stderr(self):
-        for script, arguments in (
-            ("verify-swcli.sh", (str(self.workspace),)),
-            ("verify-driving.sh", ("/proof/modeling.json",)),
-            ("verify-toolbox.sh", (str(self.evidence / "toolbox"), "/wine prefix")),
-        ):
-            with self.subTest(script=script):
-                result = self.run_wrapper(script, *arguments, EXIT_CODE="23")
-                self.assertEqual(result.returncode, 23)
-                self.assertIn("native diagnostic stderr", result.stderr)
-                if script == "verify-swcli.sh":
-                    self.assertFalse(Path(self.value("--fixture-work-dir")).exists())
+        result = self.run_wrapper("verify-swcli.sh", str(self.workspace), EXIT_CODE="23")
+        self.assertEqual(result.returncode, 23)
+        self.assertIn("native diagnostic stderr", result.stderr)
+        self.assertFalse(Path(self.value("--fixture-work-dir")).exists())
 
-    def test_toolbox_delegates_configured_prefix_and_required_policy(self):
-        output = self.evidence / "toolbox"
-        result = self.run_wrapper("verify-toolbox.sh", str(output), "/actual wine prefix")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.call()["args"][0], "/opt/swcli/scripts/ci/verify-toolbox.py")
-        self.assertEqual(self.value("--output-dir"), str(output))
-        self.assertEqual(self.value("--wine-prefix"), "/actual wine prefix")
-        self.assertEqual(self.value("--cli-command"), "/usr/local/bin/swcli")
-        self.assertIn("--require-toolbox", self.call()["args"])
-        self.assertNotIn("--inventory-only", self.call()["args"])
-        self.assertNotIn("--data-dir", self.call()["args"])
-        self.assertNotIn("--host-output-dir", self.call()["args"])
+    def test_shared_plan_retains_driving_and_toolbox(self):
+        import runpy
+        plan = runpy.run_path(str(ROOT / "swcli/SWCLI/scripts/ci/gate_support/runtime_plan.py"))
+        for suite in ("core", "full"):
+            sets = plan["runtime_plan"](suite)
+            self.assertEqual(1, sum(step.kind == "toolbox" for group in sets for step in group.steps))
+            self.assertTrue(any([step.kind for step in group.steps] == ["modeling", "driving"]
+                                and "--after-modeling" in group.steps[1].args for group in sets))
 
 
 if __name__ == "__main__":

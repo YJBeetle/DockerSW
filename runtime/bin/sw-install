@@ -162,7 +162,12 @@ if [ -f "${MEDIA_CONTAINER}/${MSI_RELATIVE_PATH}" ]; then
 else
     MSI_PATH="$(find "${MEDIA_CONTAINER}" -type f -ipath "*/${MSI_RELATIVE_PATH}" -print -quit)"
     [ -n "${MSI_PATH}" ] || die "official MSI not found: ${MSI_RELATIVE_PATH}"
-    MEDIA_ROOT="${MSI_PATH%/${MSI_RELATIVE_PATH}}"
+    # find -ipath can return a differently cased suffix. Strip by component.
+    MEDIA_ROOT="$MSI_PATH"
+    IFS=/ read -r -a msi_components <<< "$MSI_RELATIVE_PATH"
+    for component in "${msi_components[@]}"; do
+        MEDIA_ROOT="${MEDIA_ROOT%/*}"
+    done
 fi
 
 VC_INSTALLER="${MEDIA_ROOT}/PreReqs/VCRedist17/VC_redist.x64.exe"

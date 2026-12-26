@@ -78,6 +78,18 @@ class InstallScriptValidationTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("Validated complete media layout", result.stdout)
 
+    def test_mixed_case_msi_below_nested_media_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            media = Path(tmp, "DVD Folder")
+            self.create_media(media)
+            msi = media / "swwi/data/solidworks.msi"
+            msi.rename(msi.with_name("SolidWorks.MSI"))
+            (media / "swwi").rename(media / "SWWI")
+            result = self.run_validation(Path(tmp))
+            self.assertEqual(0, result.returncode, result.stderr)
+            result = self.run_validation(Path(tmp), extra_env={"SW_MSI_RELATIVE_PATH": "SWWI/DATA/solidworks.msi"})
+            self.assertEqual(0, result.returncode, result.stderr)
+
     def test_rejects_media_without_official_vc_prerequisite(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             media = Path(temporary)

@@ -810,8 +810,6 @@ jobs:
             --mount "type=bind,source=${smoke_root},target=/ci-smoke" \
             --mount "type=bind,source=${GITHUB_WORKSPACE}/smoke-test/export.sh,target=/opt/dockersw-smoke/export.sh,readonly" \
             --mount "type=bind,source=${GITHUB_WORKSPACE}/smoke-test/verify-swcli.sh,target=/opt/dockersw-smoke/verify-swcli.sh,readonly" \
-            --mount "type=bind,source=${GITHUB_WORKSPACE}/smoke-test/verify-driving.sh,target=/opt/dockersw-smoke/verify-driving.sh,readonly" \
-            --mount "type=bind,source=${GITHUB_WORKSPACE}/smoke-test/verify-toolbox.sh,target=/opt/dockersw-smoke/verify-toolbox.sh,readonly" \
             "${SW_EXECUTABLE_CLI_IMAGE}" \
             sleep infinity
 

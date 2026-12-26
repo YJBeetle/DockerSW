@@ -14,7 +14,7 @@ DockerSW 为 Linux 容器提供经过固定版本验证的 Wine、Wine-Mono、�
 
 ## 核心能力
 
-- **可复现的公开运行时**：Ubuntu 22.04、Wine 11.23、Wine-Mono 11.3.0、Xvfb、Windows Python 3.11 与 pywin32。
+- **可复现的公开运行时**：Ubuntu 22.04、Wine 11.23、Wine-Mono 11.3.0、Xvfb、Windows Python 3.11.9 与 pywin32 312。
 - **常用 CI 工具**：运行时内置 Linux Git、Git LFS 与 jq，所有衍生镜像继承，工程脚本可直接调用 `git`、`git lfs` 与 `jq`。
 - **可审阅的 Wine 图形修复**：从校验过 SHA-256 的 Wine 11.23 源码构建同一 ABI 集合的 `ntdll.so`、`win32u.so`、`winex11.so` 与 `opengl32.so`，修复 24-bit DIB 离屏渲染及 GLX 前缓冲显示，不在运行时修改 ELF 机器码。
 - **可用的 VNC 交互界面**：为 `sldworks.exe` 定向修复重复鼠标捕获通知，并对齐 Windows 的真实子窗口置顶语义，使 PropertyManager 顶部按钮、分组标题和下拉框可正常操作。
@@ -49,7 +49,7 @@ sw-runtime                     Wine + Mono + Python + sw-install，不含 SWCLI
                                 └── sw-executable:<版本>-cli
                                       链接同一个 swcli-payload
                                       │
-                                      └── 真实导出 6 个产物通过后晋升
+                                      └── 通过完整验收后按 digest 晋升
                     │
                     └── sw-preinstalled:<版本>-<语言>
                           通过 sw-preinstalled-language 增加官方语言资源
@@ -75,20 +75,21 @@ GHCR 只保留 `sw-runtime`、`sw-preinstalled`、`sw-executable` 三个 package
 
 `sw-install` 接受挂载好的 ISO 目录或已解压目录。完整介质至少需要包含主 MSI 及配套 CAB、根目录 `Toolbox` 压缩包、VC++ x64 运行库、完整的 `PreReqs/VBA` 目录（`vba71.msi`、`vba71_1033.msi` 及配套 CAB）、.NET 4.8 安装包及 `swloginmgr/SOLIDWORKS Login Manager.msi`。根据 [SOLIDWORKS 2025 安装与管理指南](https://files.solidworks.com/Supportfiles/SW_Installation_Guide/2025/English/install_guide.pdf) 的先决组件部署说明，VBA 7.1 英文资源包在所有界面语言下都需要安装；这里使用官方 MSI，不合成 VBA 注册表项，也不通过仅复制 DLL 替代安装。
 
-可以先只校验介质，不启动 Wine 或安装任何组件：
+将已挂载或解压的介质根目录映射到 `/private-media`。直接运行校验入口可跳过 Wine 初始化。
 
 ```bash
 docker run --rm \
-  -v /path/to/private-media:/private-media:ro \
+  --entrypoint /usr/local/bin/sw-install \
+  -v /path/to/extracted-media:/private-media:ro \
   ghcr.io/yjbeetle/sw-runtime:latest \
-  sw-install --media /private-media/SOLIDWORKS.iso --validate-only
+  --media /private-media --validate-only
 ```
 
 ### 2. 安装
 
 ```bash
 sw-install \
-  --media /private-media/SOLIDWORKS.iso
+  --media /private-media
 ```
 
 脚本随后会准备固定版本的 Wine-Mono COM 环境，安装 VC++，依次安装官方 `vba71.msi` 与 `vba71_1033.msi`，等待各步骤结束并检查原生 Common Files 中的 `VBE7.DLL` 和 `1033/VBE7INTL.DLL`，再安装官方 Login Manager、验证真实托管 COM 注册并执行主 MSI。DLL 存在仅证明前置文件已落盘，SOLIDWORKS 实际初始化 VBA 和建模能力仍需真实冒烟测试验证。脚本还会确认 `SLDWORKS.exe` 已产生，并检查 `SldWorks.Application`、`LocalServer32`、`VersionIndependentProgID` 和 TypeLib 均由 MSI 正确注册。无头容器不需要 SOLIDWORKS Resource Monitor；安装完成后，脚本会将主程序同目录的 `sldProcMon.exe` 重命名为 `sldProcMon.exe.disable`，避免它随 SOLIDWORKS 启动并产生额外窗口，同时保留原文件以便诊断或手工恢复。安装日志默认写入权限受限的 `/var/log/sw-install`；日志可能包含 MSI 属性或序列号，应仅保存在可信私有环境。
@@ -98,11 +99,11 @@ sw-install \
 
 ### 3. 构建私有预安装镜像
 
-本项目将镜像构建分为三个彼此独立的部分：[`preinstall/Dockerfile`](preinstall/Dockerfile) 只从官方安装介质生成不含 SWCLI 的 SOLIDWORKS 镜像，[`swcli/Dockerfile`](swcli/Dockerfile) 只生成当前 SWCLI 与 DockerSW 适配器组成的 payload，[`swcli/Dockerfile.delivery`](swcli/Dockerfile.delivery) 再把同一 payload 链接到 runtime、preinstalled 与 executable 镜像，生成对应的 `-cli` 变体。这样仅修改 SWCLI 时，不需要重新安装 SOLIDWORKS，也不会改变已有的大体积层。
+镜像分三步构建。[`preinstall/Dockerfile`](preinstall/Dockerfile) 只从官方安装介质生成不含 SWCLI 的 SOLIDWORKS 镜像，[`swcli/Dockerfile`](swcli/Dockerfile) 只生成当前 SWCLI 与 DockerSW 适配器组成的 payload，[`swcli/Dockerfile.delivery`](swcli/Dockerfile.delivery) 再把同一 payload 链接到 runtime、preinstalled 与 executable 镜像，生成对应的 `-cli` 变体。预安装步骤只读挂载 SWCLI 的 Toolbox 清点脚本。该脚本的摘要参与安装缓存键，更新其他 SWCLI 源码仍可复用安装层。
 
 官方 CI 通过命名 BuildKit context 将 `swwi/data`、`Toolbox`、`swloginmgr` 和必要的先决组件从 `preinstall/media` 只读传给安装阶段；`sw-vba` 挂载整个 `PreReqs/VBA`，保留官方 CAB 的相对路径。安装完成后介质不会进入镜像层。新增前置安装会改变运行时和预安装配方摘要，旧的安装缓存因此自动失效。不要把介质、序列号属性文件、许可文件或生成的安装日志提交到公开仓库。即使使用 BuildKit 临时挂载，也应只在可信私有 Builder 上构建，并按组织策略保护或清理构建缓存。
 
-如需传入序列号或站点专用 MSI 属性，优先使用 `SW_MSI_PROPERTIES_FILE` 指向私有 CI Secret 文件，不要通过 Dockerfile 的 `ARG`、`ENV` 或公开构建日志传递。
+GitHub Actions 通过 BuildKit secret `sw_serial` 向安装步骤传入 `SW_SERIAL_SOLIDWORKS`。手动安装如需站点专用 MSI 属性，优先使用 `SW_MSI_PROPERTIES_FILE` 指向私有 CI Secret 文件，不要通过 Dockerfile 的 `ARG`、`ENV` 或公开构建日志传递。
 
 ## `sw-install` 参数与环境变量
 
@@ -158,7 +159,7 @@ Arial Unicode MS（文件名为 `ARIALUNI.ttf`），再从
 
 ## 自动化构建与验证流水线 (`build.yml`)
 
-本项目提供完整的 GitHub Actions 单一持续集成流水线配置 [`.github/workflows/build.yml`](.github/workflows/build.yml)，实现原生 DAG 依赖与零多余网络开销的自动化交付：
+本项目提供完整的 GitHub Actions 单一持续集成流水线配置 [`.github/workflows/build.yml`](.github/workflows/build.yml)，按依赖顺序构建和验收镜像。
 
 1. **`unit-tests`**：递归检出固定 SWCLI submodule，校验 Docker 适配器与安装脚本；
 2. **`build-and-smoke-test`**：在同一台 runner 与同一个 BuildKit content store 内完成全部镜像构建，避免 runtime 刚推送到 GHCR 又被下一台 runner 重复下载：
@@ -167,7 +168,7 @@ Arial Unicode MS（文件名为 `ARIALUNI.ttf`），再从
    - 执行无人值守安装生成 `sw-preinstalled`，再加入当前 SWCLI payload 生成 `sw-preinstalled:*cli`；
    - 就地构建 `sw-executable` 与 `sw-executable:*cli`，后者执行真实 CAD 导出冒烟测试（验证 6 个 STEP、PDF、DWG 输出）；
    - 六个英文镜像及本地化变体分别使用 GHCR registry cache；仅修改 SWCLI 时会复用 Wine、SOLIDWORKS 安装、语言资源与测试运行时层；
-   - 默认镜像与 CLI 镜像的 SHA 候选按后续 `FROM` 依赖顺序发布；完整验证通过后在 sw-runtime 保存 verified 标签，记录完整提交、构建输入指纹、语言和各镜像 digest。快速晋升须匹配该记录。发布前校验远端分支，逐项更新并回读标签，中断后可重跑修复部分更新。主分支只更新 `:latest` 系列，年份分支只更新对应年份系列，包含 CLI 和本地化变体。旧 `:main` 系列停用。
+   - 默认镜像与 CLI 镜像的 SHA 候选按后续 `FROM` 依赖顺序发布；正式发布流程完整验证通过后在 `sw-runtime` 保存 `verified-*` 验收记录，其中包含完整提交、构建输入指纹、语言和各镜像 digest。快速晋升须匹配该记录。发布前校验远端分支，逐项更新并回读标签，中断后可重跑修复部分更新。主分支只更新 `:latest` 系列，年份分支只更新对应年份系列，包含 CLI 和本地化变体。旧 `:main` 系列停用。
 
 ### Google Drive Secret 配置
 
@@ -207,7 +208,9 @@ gh workflow run build.yml --ref main
 
 开发时可用 `gh workflow run build.yml --ref <分支> -f development_smoke=true`。
 此模式用独立的 `sha-dev-<commit>` 中间镜像标签，运行六产物、属性、隐藏 core、本地化及可见冒烟，
-不发布已验证的 CLI 镜像，禁止与晋升组合。普通推送和默认手动运行仍执行完整 CAD 验收。
+不发布已验证的 CLI 镜像，禁止与晋升组合。
+
+默认手动运行会执行完整 CAD 验收。发布分支推送可复用相同提交、相同输入且所有镜像 digest 匹配的验收记录。
 
 DockerSW 自有逻辑测试始终运行。共享 Python 测试默认检查安装、CLI、通信、进程、导出和运行计划。
 手动指定 `-f full_swcli_tests=true` 会使用固定版本 SWCLI 的双进程测试入口，完整运行两个分组。
@@ -236,13 +239,16 @@ echo "<YOUR_GITHUB_PAT>" | docker login ghcr.io -u <YOUR_GITHUB_USERNAME> --pass
 
 ### 2. 命令行执行导出
 
+先在当前目录准备 `model.SLDPRT`。示例会创建 `dist/`。再次运行时请换用新文件名，或确认可以覆盖后给 `document export` 增加 `--overwrite`。
+
 #### 模式 A：使用可执行镜像（内置测试许可，即开即用）
 
 ```bash
 docker run --rm \
   -v "$(pwd):/workspace" \
   ghcr.io/yjbeetle/sw-executable:latest-cli \
-  bash -lc 'swcli document open /workspace/model.SLDPRT --json &&
+  bash -lc 'mkdir -p /workspace/dist &&
+            swcli document open /workspace/model.SLDPRT --json &&
             swcli document export /workspace/dist/model.STEP --json &&
             swcli document close --discard --json'
 ```
@@ -254,7 +260,8 @@ docker run --rm \
   -e SW_LICENSE_SERVER=25734@192.168.1.100 \
   -v "$(pwd):/workspace" \
   ghcr.io/yjbeetle/sw-preinstalled:latest-cli \
-  bash -lc 'swcli document open /workspace/model.SLDPRT --json &&
+  bash -lc 'mkdir -p /workspace/dist &&
+            swcli document open /workspace/model.SLDPRT --json &&
             swcli document export /workspace/dist/model.STEP --json &&
             swcli document close --discard --json'
 ```
@@ -429,14 +436,15 @@ entrypoint 中通过 `swcli daemon start` 预热 daemon，后续调用通过本�
 开发新能力时的原生 API 专项校准在本地 Windows 虚拟机完成，工作文件统一位于 `C:\Workspace`。完整 Windows/SOLIDWORKS 功能验收保留在 SWCLI CI，完整 Wine/SOLIDWORKS 验收保留在 DockerSW CI；本地校准报告与完整门禁回执分别记录。
 
 [`.github/workflows/build.yml`](.github/workflows/build.yml) 直接负责启动容器、收集
-日志并验证产物。六产物导出保留 10 分钟预算；共享功能测试组总预算 90 分钟（容纳 a13 新增的 48 例多边形矩阵），复用
+日志并验证产物。六产物导出保留 10 分钟预算；共享功能测试组总预算 90 分钟，复用
 同一个已部署容器，每组新建 CLI daemon／SW 会话，组内不重启；任何组失败都阻止镜像晋升。
 通用建模阶段为完整原生观测和受保护深度修改预留独立预算，不延长六产物导出的超时，
 也不引入失败重试。新增操作仍须以固定 SWCLI 版本及其实际门禁结果为准。
 门禁显式使用默认交付的隐藏宿主模式（`SWCLID_VISIBLE=false`），并在启动状态中确认
 `host.visible=false`，避免仅凭可见窗口模式成功就声称默认后台执行已验证。
-自动推送和默认手动 CI 执行隐藏完整门禁。开发冒烟仅运行 core，不能作为镜像晋升凭据。
-另外用独立容器执行 [`verify-visible.sh`](smoke-test/verify-visible.sh)，调用 SWCLI 共享
+本地化镜像另有 30 分钟预算，结果在摘要中标为 `localized`。
+运行时构建会汇总 WMI 探针结果，若构建网络缺少相应网卡，摘要会标出跳过的场景。开发冒烟仅运行 core，不能作为镜像晋升凭据。
+可见冒烟使用独立容器，含启动和关闭共 10 分钟，执行 [`verify-visible.sh`](smoke-test/verify-visible.sh)，调用 SWCLI 共享
 [`verify-visible.py`](swcli/SWCLI/scripts/ci/verify-visible.py)：只检查可见宿主的只读打开、
 读取、关闭和停止，不重复建模或导出。启用 VNC 但不发布端口；这不等于完整交互或
 VNC 客户端验收。隐藏完整与可见轻量两项都通过才允许晋升镜像。
@@ -485,16 +493,9 @@ PRT/ASM 的另存、原位保存均严格检查；关闭 ASM 和显式打开的�
 ASM 保存使用 Wine 的 MSXML `0014` 源码兼容补丁；同时通过 `0020` 修复保存时的空命名空间序列化。构建时八项原生探针必须通过，
 且真实保存重开仍须单独验证，见 [MSXML 与 ASM 保存说明](docs/msxml-assembly-save.md)。
 
-固定的 a7 SWCLI 候选还增加精确特征句柄与只读特征观测，并在独立的单实体后台零件中验证
-`feature set-depth`：lease/更新戳拒绝、boss/cut 深度修改、解析体积、等深度不调用 setter/commit
-或重建，以及保存重开后的深度保持和只读拒绝。等深度调用的原生选择访问仍可能推进更新戳，
-独立几何读取按明确数值容差比较，不把浮点逐位相等当作几何证明。该用例与后续尺寸门禁
-必须保持同一 SW 进程，且不改变六个正式导出产物。候选集成不代表 a7 已发布或镜像已晋升；
-以本仓对应提交的完整 CI 为准。
-
-独立的 [`smoke-test/verify-driving.sh`](smoke-test/verify-driving.sh) 接收前一步成功的
-`modeling.json`，通过 `--after-modeling` 验证宿主 PID 未变，再复用 SWCLI 的驱动直径
-门禁，在三个基准面上执行圆草图 → 16 mm 驱动直径 → 10 mm 拉伸 →
+完整计划还会在独立的单实体后台零件中验证 `feature set-depth`，检查 lease、更新戳、修改后的体积、保存重开和只读拒绝。
+[共享运行计划](swcli/SWCLI/scripts/ci/gate_support/runtime_plan.py) 将宿主续用检查和 Front 直径测试安排在同一组，
+通过 `--after-modeling` 验证宿主 PID 未变。完整计划在三个基准面上执行圆草图 → 16 mm 驱动直径 → 10 mm 拉伸 →
 吸收后改为 20 mm → 原生保存重开，验证圆心/半径、体积、更新戳、lease/CAS 拒绝和
 精确前台恢复。重开后通过只读 `sketch list` 获取新的草图句柄并观察几何，重复列举
 不能改变句柄或 session/前台状态；再通过 `dimension discover-diameter` 只读恢复
