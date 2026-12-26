@@ -159,6 +159,7 @@ jobs:
       SW_MEDIA_MOUNT: preinstall/media
       SW_MEDIA_PATH: ${{ inputs.media_path || 'Share/Software/DS.SolidWorks.2025.SP5.0.Premium-SSQ/SolidWorks.2025.SP5.0.Premium.DVD.iso' }}
       SW_ASSETS_PATH: ${{ inputs.assets_path || 'Share/Software/DS.SolidWorks.2025.SP5.0.Premium-SSQ/crack' }}
+      SW_FONT_REVISION: ${{ vars.SW_FONT_REVISION || '1' }}
       SW_FONTS_PATH: ${{ inputs.solidworks_fonts_path || 'Share/Software/solidworks-fonts' }}
       SW_CUSTOM_FONTS_PATH: ${{ inputs.solidworks_custom_fonts_path || 'Share/Software/solidworks-custom-fonts' }}
       SW_RUNTIME_REPO: ghcr.io/yjbeetle/sw-runtime
@@ -403,16 +404,20 @@ jobs:
           recipe_digest="$(
             sha256sum \
               preinstall/Dockerfile \
+              swcli/SWCLI/scripts/ci/verify-toolbox.py \
               preinstall/install-fonts.sh \
               preinstall/font-manifests/solidworks-fonts.tsv \
               preinstall/font-manifests/solidworks-custom-fonts.tsv |
               sha256sum | cut -d' ' -f1
           )"
           install_key="$(
-            printf '%s\n%s\n%s\n' \
+            printf '%s\0' \
               "${runtime_digest}" \
               "${recipe_digest}" \
-              "${SW_MEDIA_PATH}" | sha256sum | cut -d' ' -f1
+              "${SW_MEDIA_PATH}" \
+              "${SW_FONTS_PATH}" \
+              "${SW_CUSTOM_FONTS_PATH}" \
+              "${SW_FONT_REVISION}" | sha256sum | cut -d' ' -f1
           )"
           reusable_image="${SW_PREINSTALLED_REPO}:install-${install_key:0:32}"
 

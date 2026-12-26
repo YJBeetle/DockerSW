@@ -106,7 +106,7 @@ class ImageCandidateTests(unittest.TestCase):
             "GITHUB_SHA": "1234567" + "a"*33,
             "SWCLI_RUNTIME_SUITE": "full",
             "SW_MEDIA_PATH": "media", "SW_ASSETS_PATH": "assets",
-            "SW_FONTS_PATH": "fonts", "SW_CUSTOM_FONTS_PATH": "custom",
+            "SW_FONTS_PATH": "fonts", "SW_CUSTOM_FONTS_PATH": "custom", "SW_FONT_REVISION": "1",
             "FAKE_IMAGES_EXIST": "true",
             "GITHUB_ENV": str(self.github_env),
             "GITHUB_OUTPUT": str(self.github_output),
@@ -340,7 +340,7 @@ class ImageCandidateTests(unittest.TestCase):
         self.assertEqual([], self.promotions())
         self.assert_success(self.run_step(PUBLISH))
         self.trace.unlink()
-        for options in (dict(FAKE_VERSION="replaced"), dict(SW_FONTS_PATH="new")):
+        for options in (dict(FAKE_VERSION="replaced"), dict(SW_FONTS_PATH="new"), dict(SW_FONT_REVISION="2")):
             self.assert_success(self.run_step(CHECK, **options))
             self.assertEqual("false", self.values(self.github_output)["already_verified"])
             self.assertEqual([], self.promotions())
@@ -348,6 +348,21 @@ class ImageCandidateTests(unittest.TestCase):
         self.assertEqual([], self.promotions())
         self.assertNotEqual(0, self.run_step(CHECK, FAKE_BAD_ALIAS="1").returncode)
         self.assertEqual(1, len(self.promotions()))
+
+    def test_installation_and_language_keys_track_both_font_sources(self):
+        self.assert_success(self.resolve())
+        def keys(**options):
+            self.assert_success(self.run_step("Resolve reusable SOLIDWORKS installation image", **options))
+            values = self.values(self.github_env)
+            rows = Path(values["SW_LANGUAGE_BUILD_PLAN"]).read_text().splitlines()
+            return values["SW_PREINSTALLED_REUSABLE_IMAGE"], [row.split("\t")[6] for row in rows]
+
+        original = keys()
+        self.assertEqual(original, keys())
+        for key in ("SW_FONTS_PATH", "SW_CUSTOM_FONTS_PATH", "SW_FONT_REVISION"):
+            changed = keys(**{key: "other"})
+            self.assertNotEqual(original[0], changed[0])
+            self.assertTrue(set(original[1]).isdisjoint(changed[1]))
 
     def test_missing_localized_cli_image_cannot_use_release_fast_path(self):
         self.assert_success(self.resolve(GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="main"))

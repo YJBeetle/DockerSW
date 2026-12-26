@@ -141,6 +141,7 @@ RUN dpkg --add-architecture i386 && \
         gnupg \
         xvfb \
         openbox \
+        python3 \
         x11-utils \
         x11vnc \
         libgl1-mesa-dri \

@@ -26,7 +26,7 @@ def digest(image):
 def acceptance():
     languages = [row.split("\t")[0] for row in Path(env["SW_LANGUAGE_PLAN"]).read_text().splitlines()]
     inputs = {key: env[key] for key in ("SW_MEDIA_PATH", "SW_ASSETS_PATH", "SW_FONTS_PATH",
-                                        "SW_CUSTOM_FONTS_PATH")}
+                                        "SW_CUSTOM_FONTS_PATH", "SW_FONT_REVISION")}
     identity = hashlib.sha256(json.dumps([inputs, languages], sort_keys=True).encode()).hexdigest()
     receipt = f"{env['SW_RUNTIME_REPO']}:verified-{env['GITHUB_SHA']}-{identity[:24]}"
     images = {}

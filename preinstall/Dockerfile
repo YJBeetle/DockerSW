@@ -28,6 +28,13 @@ RUN --mount=type=secret,id=sw_serial,env=SW_SERIAL_SOLIDWORKS \
     { test ! -f "$system32/wbemprox.dll" || cmp "$system32/wbemprox.dll" "$system32/wbem/wbemprox.dll"; } && \
     rm -rf /var/log/sw-install
 
+# 复用固定 SWCLI 的离线清点，不启动 CAD，也不把校验脚本或报告带进安装层。
+RUN --mount=type=bind,source=swcli/SWCLI/scripts/ci/verify-toolbox.py,target=/mnt/verify-toolbox.py,ro \
+    --mount=type=tmpfs,target=/tmp/toolbox-check \
+    python3 /mnt/verify-toolbox.py --inventory-only --require-toolbox \
+        --wine-prefix "$WINEPREFIX" --output-dir /tmp/toolbox-check || \
+    { jq '.error' /tmp/toolbox-check/toolbox.json >&2; exit 1; }
+
 # SOLIDWORKS 模板、资源与 PDF 导出使用的基础字体属于预安装环境，所有语言层和
 # 后续可执行镜像均从这里继承。安装脚本与清单只在构建时挂载，不进入镜像。
 RUN --mount=type=bind,source=preinstall/install-fonts.sh,target=/mnt/install-fonts.sh,ro \
