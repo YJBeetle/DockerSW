@@ -174,9 +174,7 @@ class ImageLayeringTests(unittest.TestCase):
             for mutation in ("swcli daemon start", "swcli daemon restart", "swcli daemon stop"):
                 self.assertNotIn(mutation, script)
         workflow = self.read(".github/workflows/build.yml")
-        self.assertIn("bash -n smoke-test/verify-swcli.sh", workflow)
-        self.assertIn("bash -n smoke-test/verify-driving.sh", workflow)
-        self.assertIn("bash -n smoke-test/verify-toolbox.sh", workflow)
+        self.assertIn("smoke-test/*.sh", workflow)
         self.assertIn("verify-swcli.sh /root/.wine/drive_c /ci-smoke/runtime-sets", workflow)
         self.assertNotIn("bash /opt/dockersw-smoke/verify-driving.sh", workflow)
         self.assertNotIn("bash /opt/dockersw-smoke/verify-toolbox.sh", workflow)

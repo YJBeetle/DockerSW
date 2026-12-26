@@ -306,6 +306,38 @@ class SmokeEvidenceTests(unittest.TestCase):
         for forbidden in ('PRIVATE_ROOT', 'RCLONE_CONFIG_FILE', 'sw-install-logs', 'find -L'):
             self.assertNotIn(forbidden, step)
 
+    def test_localized_failure_reaches_public_summary(self):
+        self.assertIn("id: smoke-localized", self.step(LOCALIZED_STEP))
+        self.assertIn("timeout-minutes: 10", self.step("Shared lightweight visible smoke"))
+        self.assertIn("steps.smoke-localized.outcome == 'success'", self.step(PUBLISH_STEP))
+        summary = self.step("Summarize runtime verification")
+        self.assertIn("--stage 'localized=${{ steps.smoke-localized.outcome }}'", summary)
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp, "report")
+            subprocess.run([sys.executable, str(PROJECT_ROOT / "swcli/SWCLI/scripts/ci/summarize-tests.py"),
+                            "--host", "linux-wine", "--scope", "fixture", "--source-commit", "a"*40,
+                            "--client-version", "0.5.0", "--stage", "localized=failure",
+                            "--evidence-root", str(Path(tmp, "empty")), "--output-dir", str(output),
+                            "--step-summary", str(Path(tmp, "report.md"))], check=True)
+            self.assertIn("| localized | FAIL |", (output / "summary.md").read_text())
+
+    def test_shell_checks_reject_invalid_second_executable(self):
+        code = textwrap.dedent(self.step("Validate Shell Scripts").split("run: |", 1)[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            for pattern in ("runtime/*.sh", "runtime/bin/*", "swcli/*.sh", "swcli/bin/*",
+                            "smoke-test/*.sh", "preinstall/*.sh"):
+                path = Path(tmp, pattern.replace("*", "a"))
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            subprocess.run(["bash", "-c", code], cwd=tmp, check=True)
+            for bad in ("swcli/bin/b", "runtime/configure_ui_fonts.sh", "runtime/verify_wine_fontlink.sh"):
+                path = Path(tmp, bad)
+                path.write_text("if then")
+                result = subprocess.run(["bash", "-c", code], cwd=tmp, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(bad, result.stderr)
+                path.unlink()
+
     def test_delivery_and_shared_set_budgets_guards_and_final_collection(self) -> None:
         for name in PHASES:
             with self.subTest(phase=name):

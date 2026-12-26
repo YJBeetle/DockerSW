@@ -217,8 +217,12 @@ RUN --mount=type=bind,from=wine-unix-builder,source=/build/probes,target=/mnt/wi
     grep -qx 'XML_NAMESPACE_PROBE_PASS' /tmp/msxml-schema-probe.txt && \
     test "$(grep -c '^case=' /tmp/msxml-schema-probe.txt)" -eq 8 && \
     cmp /opt/wine-devel/lib/wine/x86_64-windows/wbemprox.dll "$WINEPREFIX/drive_c/windows/system32/wbem/wbemprox.dll" && \
-    timeout --foreground 60 wine /mnt/wine-probes/wbem.exe null && \
-    timeout --foreground 60 wine /mnt/wine-probes/SLDWORKS.exe empty && \
+    { timeout --foreground 60 wine /mnt/wine-probes/wbem.exe null && \
+      timeout --foreground 60 wine /mnt/wine-probes/SLDWORKS.exe empty; } > /tmp/wmi.log && \
+    cat /tmp/wmi.log && \
+    awk '/^mode=null / { normal++ } /^mode=empty / { sw++ } /^SKIP:/ { sub(/\r$/, ""); skipped[$0]=1 } \
+         END { if (normal != 1 || sw != 1) exit 1; print "- PASS: ordinary and SLDWORKS.exe queries"; \
+               for (reason in skipped) print "- " reason }' /tmp/wmi.log > /opt/sw-runtime/wmi-coverage.txt && \
     bash /mnt/mono-gates/verify.sh /mnt/mono-gates/probe.cs && \
     timeout --foreground 60 wineserver -w && \
     bash /mnt/wine-probes-gate.sh /mnt/wine-probes/fontlink.exe && \

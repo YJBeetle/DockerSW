@@ -91,6 +91,18 @@ int main(void) {
             (PATCH_ROOT / "0000-win32u-fix-24bit-memory-dc.patch").is_file()
         )
 
+    def test_wmi_summary_keeps_skips_and_requires_both_probes(self):
+        recipe = (RUNTIME_ROOT / "Dockerfile").read_text()
+        awk = recipe.split("    awk '", 1)[1].split("' /tmp/wmi.log", 1)[0]
+        awk = awk.replace(chr(92) + "\n", "")
+        skip = "SKIP: no IP-disabled adapter"
+        normal = f"mode=null real=1\r\n{skip}\r\n"
+        sw = f"mode=empty real=1\r\n{skip}\r\n"
+        result = subprocess.run(["awk", awk], input=normal + sw, text=True, capture_output=True, check=True)
+        self.assertEqual(1, result.stdout.count(skip))
+        self.assertNotIn("real=", result.stdout)
+        self.assertNotEqual(0, subprocess.run(["awk", awk], input=normal, text=True).returncode)
+
     def test_runtime_smoke_check_uses_the_shared_wine_version(self) -> None:
         workflow = (PROJECT_ROOT / ".github" / "workflows" / "build.yml").read_text(
             encoding="utf-8"

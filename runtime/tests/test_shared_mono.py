@@ -37,7 +37,7 @@ class SharedMonoTests(unittest.TestCase):
             self.assertNotIn('patch_wine_mono', (ROOT / file).read_text())
         workflow = (PROJECT / '.github/workflows/build.yml').read_text()
         self.assertNotIn('perl -c runtime/patch_wine_mono', workflow)
-        self.assertIn('bash -n runtime/verify_mono_ccw.sh', workflow)
+        self.assertIn('runtime/*.sh', workflow)
         dockerfile = (ROOT / 'Dockerfile').read_text()
         self.assertIn('source=runtime/verify_mono_ccw.sh', dockerfile)
         self.assertIn('source=runtime/tests/native/mono_ccw_release_probe.cs', dockerfile)

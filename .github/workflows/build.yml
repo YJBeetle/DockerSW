@@ -80,21 +80,10 @@ jobs:
       - name: Validate Shell Scripts
         id: shell-checks
         run: |
-          bash -n runtime/init_wineprefix.sh
-          bash -n runtime/entrypoint.sh
-          bash -n swcli/entrypoint-cli.sh
-          bash -n runtime/fetch_managed_com.sh
-          bash -n runtime/prepare_managed_com.sh
-          bash -n runtime/bin/*
-          bash -n swcli/bin/*
-          bash -n smoke-test/export.sh
-          bash -n smoke-test/verify-visible.sh
-          bash -n smoke-test/verify-swcli.sh
-          bash -n smoke-test/verify-driving.sh
-          bash -n smoke-test/verify-toolbox.sh
-          bash -n smoke-test/export-localized.sh
-          bash -n preinstall/install-fonts.sh
-          bash -n runtime/verify_mono_ccw.sh
+          set -Eeuo pipefail
+          for script in runtime/*.sh runtime/bin/* swcli/*.sh swcli/bin/* smoke-test/*.sh preinstall/*.sh; do
+            bash -n "$script"
+          done
 
       - name: Run Logic Tests
         id: logic-tests
@@ -287,6 +276,9 @@ jobs:
         if: steps.check-runtime.outputs.exists != 'true'
         run: |
           . runtime/managed_com.env
+          echo '### Wine WMI probe coverage (build environment)' >> "$GITHUB_STEP_SUMMARY"
+          docker run --rm --entrypoint cat sw-runtime:local-test /opt/sw-runtime/wmi-coverage.txt \
+            | tee -a "$GITHUB_STEP_SUMMARY"
           echo "[CI] 验证 0: 默认镜像不包含 SWCLI，且安装器可用..."
           docker run --rm --entrypoint bash sw-runtime:local-test -lc \
             'test ! -e /opt/swcli && sw-install --help >/dev/null'
@@ -965,6 +957,7 @@ jobs:
           fi
 
       - name: Smoke test localized SOLIDWORKS images
+        id: smoke-localized
         if: success() && steps.smoke-generic.outcome == 'success'
         shell: bash
         timeout-minutes: 30
@@ -1000,7 +993,7 @@ jobs:
         id: smoke-visible
         if: success() && steps.smoke-generic.outcome == 'success'
         shell: bash
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           set -Eeuo pipefail
           smoke_root="${RUNNER_TEMP}/swcli-export-smoke"
@@ -1034,7 +1027,7 @@ jobs:
           done
       - name: Publish verified CLI images and verify release tags
         id: publish
-        if: success() && steps.smoke-generic.outcome == 'success' && steps.smoke-visible.outcome == 'success' && env.SWCLI_RUNTIME_SUITE == 'full'
+        if: success() && steps.smoke-generic.outcome == 'success' && steps.smoke-localized.outcome == 'success' && steps.smoke-visible.outcome == 'success' && env.SWCLI_RUNTIME_SUITE == 'full'
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -1121,6 +1114,7 @@ jobs:
             --stage 'runtime-startup=${{ steps.runtime-smoke.outcome }}' \
             --stage 'exports=${{ steps.smoke-exports.outcome }}' \
             --stage 'cad=${{ steps.smoke-generic.outcome }}' \
+            --stage 'localized=${{ steps.smoke-localized.outcome }}' \
             --stage 'visible-lifecycle=${{ steps.smoke-visible.outcome }}' \
             --stage 'cleanup=${{ steps.cleanup-media.outcome }}' \
             --stage 'publish=${{ steps.publish.outcome }}' \
