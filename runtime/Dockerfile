@@ -52,8 +52,8 @@ RUN . /build/managed_com.env && \
     echo "${WINE_SOURCE_SHA256}  /build/wine.tar.xz" | sha256sum -c - && \
     tar -xf /build/wine.tar.xz -C /build/source --strip-components=1 && \
     for wine_patch in /patches/*.patch; do \
-        patch --directory=/build/source --strip=1 --dry-run < "${wine_patch}" && \
-        patch --directory=/build/source --strip=1 < "${wine_patch}"; \
+        patch --directory=/build/source --strip=1 --dry-run < "${wine_patch}" || exit 1; \
+        patch --directory=/build/source --strip=1 < "${wine_patch}" || exit 1; \
     done && \
     mkdir /build/obj && \
     cd /build/obj && \

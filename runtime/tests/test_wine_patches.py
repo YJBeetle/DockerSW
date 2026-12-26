@@ -193,3 +193,34 @@ int main(void) {
 
 if __name__ == "__main__":
     unittest.main()
+
+class WineFailureTests(unittest.TestCase):
+    def test_middle_patch_failure_aborts_build(self):
+        recipe = (RUNTIME_ROOT / "Dockerfile").read_text()
+        loop = recipe[recipe.index("for wine_patch in"):recipe.index("done &&", recipe.index("for wine_patch in"))] + "done && exit 0"
+        with tempfile.TemporaryDirectory() as directory:
+            for i in range(3):
+                Path(directory, f"{i}.patch").write_text(str(i) + "\n")
+            for stage in ("dry", "apply"):
+                script = """
+patch() {
+    read number
+    case "$*" in *--dry-run*) phase=dry;; *) phase=apply;; esac
+    [ "$number:$phase" != "1:%s" ]
+}
+""" % stage + loop.replace("/patches/", "./")
+                self.assertEqual(1, subprocess.run(["sh", "-c", script], cwd=directory).returncode)
+
+    def test_template_survives_failed_or_incomplete_copy(self):
+        script = (RUNTIME_ROOT / "init_wineprefix.sh").read_text()
+        function = script[script.index("merge_template()"):script.index("merge_template /opt")]
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory, "source")
+            source.mkdir()
+            (source / "core.dll").write_text("dll")
+            Path(directory, "target").mkdir()
+            for status in (1, 0):
+                result = subprocess.run(["bash", "-ec", function + f"cp() {{ return {status}; }}\nmerge_template source target"],
+                                        cwd=directory, capture_output=True)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual("dll", (source / "core.dll").read_text())

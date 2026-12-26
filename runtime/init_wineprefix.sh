@@ -70,23 +70,33 @@ if [ -f "${WINEPREFIX}/drive_c/Python311/Scripts/pywin32_postinstall.py" ]; then
     wineserver -w
 fi
 
-# 7. 反向目录符号链接去重：system32 与 syswow64 100% 保留为真实普通实体目录，
-# 补充未拷贝的 Wine 核心工具后，彻底删除 /opt/wine-devel/lib/wine/*-windows 目录并创建指向 system32/syswow64 的目录软链接。
-# 消除 540MB 重复物理体积，同时彻底杜绝任何写穿透与 -type f 校验失效问题。
-echo "[INFO] 执行 Wine 核心模板目录反向整目录软链接去重..."
-if [ -d "/opt/wine-devel/lib/wine/x86_64-windows" ] && [ ! -L "/opt/wine-devel/lib/wine/x86_64-windows" ]; then
-    cp -rn /opt/wine-devel/lib/wine/x86_64-windows/* "${WINEPREFIX}/drive_c/windows/system32/" 2>/dev/null || true
-    rm -rf /opt/wine-devel/lib/wine/x86_64-windows
-    ln -s "${WINEPREFIX}/drive_c/windows/system32" /opt/wine-devel/lib/wine/x86_64-windows
-    echo "[INFO] /opt/wine-devel/lib/wine/x86_64-windows -> ${WINEPREFIX}/drive_c/windows/system32 (反向整目录软链接就绪)"
-fi
+# 7. 保留 wineboot 和安装器已写入的文件，补齐模板后再替换目录。
+merge_template() {
+    local source="$1" target="$2" file relative
+    [[ -d "$source" && -d "$target" ]]
+    if [[ -L "$source" ]]; then
+        [[ "$source" -ef "$target" ]]
+        return
+    fi
+    cp -Rn "$source/." "$target/"
+    # 同名文件允许来自安装器，但不能缺失或被截断为空。
+    local inventory
+    inventory="$(mktemp)"
+    find "$source" -type f -print0 > "$inventory"
+    while IFS= read -r -d '' file; do
+        relative="${file#"$source"/}"
+        if [[ ! -f "$target/$relative" || ( -s "$file" && ! -s "$target/$relative" ) ]]; then
+            echo "Incomplete Wine template: $target/$relative" >&2
+            return 1
+        fi
+    done < "$inventory"
+    rm -f "$inventory"
+    rm -rf "$source"
+    ln -s "$target" "$source"
+}
 
-if [ -d "/opt/wine-devel/lib/wine/i386-windows" ] && [ ! -L "/opt/wine-devel/lib/wine/i386-windows" ]; then
-    cp -rn /opt/wine-devel/lib/wine/i386-windows/* "${WINEPREFIX}/drive_c/windows/syswow64/" 2>/dev/null || true
-    rm -rf /opt/wine-devel/lib/wine/i386-windows
-    ln -s "${WINEPREFIX}/drive_c/windows/syswow64" /opt/wine-devel/lib/wine/i386-windows
-    echo "[INFO] /opt/wine-devel/lib/wine/i386-windows -> ${WINEPREFIX}/drive_c/windows/syswow64 (反向整目录软链接就绪)"
-fi
+merge_template /opt/wine-devel/lib/wine/x86_64-windows "${WINEPREFIX}/drive_c/windows/system32"
+merge_template /opt/wine-devel/lib/wine/i386-windows "${WINEPREFIX}/drive_c/windows/syswow64"
 
 # 8. 验证环境（确保软链接替换后 Windows 核心与 pywin32 依然完好）
 echo "[INFO] 验证 Windows 核心环境与 pywin32 COM 模块..."
