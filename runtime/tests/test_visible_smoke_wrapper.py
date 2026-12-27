@@ -65,7 +65,7 @@ else:
         self.assertIn("--env SWCLID_VISIBLE=true --env VNC_ENABLE=true", visible)
         self.assertIn("verify-visible.sh", visible)
         self.assertIn("verify-attach-refusal.py,readonly", visible)
-        self.assertIn("--output-dir /ci-smoke/attach-refusal", visible)
+        self.assertIn("--output-dir /ci-smoke/attach-refusal --wait-for-exit", visible)
         self.assertLess(visible.index("bash /opt/dockersw-smoke/verify-visible.sh"),
                         visible.index("python3 /opt/dockersw-smoke/verify-attach-refusal.py"))
         self.assertIn("bash -ec", visible)

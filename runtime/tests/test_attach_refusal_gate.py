@@ -70,3 +70,35 @@ sys.exit(7 if 'start' in sys.argv else 1)
         self.assertEqual(proof['startup_calls'], 0)
         self.assertIn('Pre-existing', proof['first_failure']['message'])
         self.assertFalse(self.trace.exists())
+
+    def test_visible_host_can_finish_exiting_before_single_start(self):
+        occupied = {'raw': 'exiting', 'relevant': [{'name': 'SLDWORKS.exe', 'pid': 257}]}
+        stopped = {'raw': '', 'relevant': []}
+        with mock.patch.object(gate, 'inventory', return_value=occupied) as scan:
+            def finish_exit(seconds):
+                scan.return_value = stopped
+
+            with mock.patch.object(gate.time, 'sleep', side_effect=finish_exit) as sleep:
+                proof = gate.verify(self.root / 'late', str(self.cli), 'localhost:19496',
+                                    wait_for_exit=True)
+        sleep.assert_called_once_with(.5)
+        self.assertEqual(proof['exiting'], occupied['relevant'])
+        self.assertEqual(proof['before'], stopped)
+        self.assertEqual(proof['startup_calls'], 1)
+
+    def test_visible_exit_timeout_never_starts_or_kills(self):
+        occupied = {'raw': 'stuck', 'relevant': [{'name': 'pythonw.exe'}]}
+        clock = mock.Mock()
+        clock.monotonic.return_value = 100
+        def advance(seconds):
+            clock.monotonic.return_value += seconds
+        clock.sleep.side_effect = advance
+        with mock.patch.object(gate, 'inventory', return_value=occupied), \
+                mock.patch.object(gate, 'time', clock), self.assertRaisesRegex(AssertionError, 'Pre-existing'):
+            gate.verify(self.root / 'stuck', str(self.cli), 'localhost:19496', wait_for_exit=True)
+        proof = json.loads((self.root / 'stuck/attach-refusal.json').read_text())
+        self.assertEqual(proof['exit_wait_seconds'], 30)
+        self.assertEqual(proof['before'], occupied)
+        self.assertEqual(proof['startup_calls'], 0)
+        self.assertFalse(proof['cleanup_performed'])
+        self.assertFalse(self.trace.exists())

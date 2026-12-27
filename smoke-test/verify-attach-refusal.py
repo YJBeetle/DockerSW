@@ -13,9 +13,9 @@ import threading
 import time
 
 
-def inventory():
+def inventory(timeout=10):
     result = subprocess.run(['ps', '-eo', 'pid,ppid,comm'], capture_output=True,
-                            text=True, check=True, timeout=10)
+                            text=True, check=True, timeout=timeout)
     rows = []
     for line in result.stdout.splitlines()[1:]:
         pid, parent, name = line.strip().split(None, 2)
@@ -24,7 +24,7 @@ def inventory():
     return {'raw': result.stdout, 'relevant': rows}
 
 
-def verify(directory, cli, endpoint):
+def verify(directory, cli, endpoint, *, wait_for_exit=False):
     directory.mkdir(parents=True, exist_ok=True)
     report = directory / 'attach-refusal.json'
     proof = {'completed': False, 'success': False, 'endpoint': endpoint,
@@ -76,6 +76,26 @@ def verify(directory, cli, endpoint):
     try:
         proof['before'] = inventory()
         save()
+        # The visible daemon's socket can close before its Wine processes exit.
+        # Only the isolated post-smoke invocation may wait for this transition.
+        if wait_for_exit and proof['before']['relevant']:
+            started = time.monotonic()
+            deadline = started + 30
+            proof['exiting'] = proof['before']['relevant']
+            print('Waiting up to 30s for visible host exit:', proof['exiting'], flush=True)
+            try:
+                while proof['before']['relevant']:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    time.sleep(min(.5, remaining))
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    proof['before'] = inventory(timeout=min(10, remaining))
+            finally:
+                proof['exit_wait_seconds'] = time.monotonic() - started
+                save()
         if proof['before']['relevant']:
             raise AssertionError('Pre-existing SW/Windows Python process; no startup attempted')
         require_stopped('status-before')
@@ -117,10 +137,12 @@ def verify(directory, cli, endpoint):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir', type=Path, required=True)
+    parser.add_argument('--wait-for-exit', action='store_true',
+                        help='Allow up to 30s for the preceding visible smoke host to exit')
     parser.add_argument('--cli-command', default='/usr/local/bin/swcli')
     parser.add_argument('--endpoint', default=os.environ.get('SWCLI_ENDPOINT', '127.0.0.1:18495'))
     args = parser.parse_args()
-    verify(args.output_dir, args.cli_command, args.endpoint)
+    verify(args.output_dir, args.cli_command, args.endpoint, wait_for_exit=args.wait_for_exit)
 
 
 if __name__ == '__main__':

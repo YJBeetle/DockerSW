@@ -1007,7 +1007,7 @@ jobs:
             "${SW_EXECUTABLE_CLI_IMAGE}" \
             bash -ec '
               bash /opt/dockersw-smoke/verify-visible.sh
-              python3 /opt/dockersw-smoke/verify-attach-refusal.py --output-dir /ci-smoke/attach-refusal
+              python3 /opt/dockersw-smoke/verify-attach-refusal.py --output-dir /ci-smoke/attach-refusal --wait-for-exit
             ' 2>&1 | tee "${smoke_root}/visible.log"
 
       - name: Make public smoke evidence readable for upload
