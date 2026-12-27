@@ -78,10 +78,12 @@ sys.exit(7 if 'start' in sys.argv else 1)
             def finish_exit(seconds):
                 scan.return_value = stopped
 
-            with mock.patch.object(gate.time, 'sleep', side_effect=finish_exit) as sleep:
+            # subprocess also uses time.sleep on Linux. Keep its clock real.
+            with mock.patch.object(gate, 'time', wraps=gate.time) as clock:
+                clock.sleep.side_effect = finish_exit
                 proof = gate.verify(self.root / 'late', str(self.cli), 'localhost:19496',
                                     wait_for_exit=True)
-        sleep.assert_called_once_with(.5)
+        clock.sleep.assert_called_once_with(.5)
         self.assertEqual(proof['exiting'], occupied['relevant'])
         self.assertEqual(proof['before'], stopped)
         self.assertEqual(proof['startup_calls'], 1)
