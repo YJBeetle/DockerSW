@@ -22,27 +22,25 @@ fi
 grep -Fq 'NotoSansCJK-Regular.ttc' <<< "${font_registry}" \
     || { echo '[DockerSW][ERROR] Wine 未登记 Noto Sans CJK 字体' >&2; exit 1; }
 
-tahoma_query="$(wine reg query "${SYSTEM_LINK_KEY}" /v Tahoma 2>/dev/null)" \
-    || { echo '[DockerSW][ERROR] 无法读取 Wine 的 Tahoma 字体链接' >&2; exit 1; }
-tahoma_links="$(
-    printf '%s\n' "${tahoma_query}" \
-        | sed -nE 's/.*REG_MULTI_SZ[[:space:]]+(.*)$/\1/p' \
-        | head -n 1
-)"
-[ -n "${tahoma_links}" ] \
-    || { echo '[DockerSW][ERROR] Wine 的 Tahoma 字体链接为空' >&2; exit 1; }
+# Wine 按具体字面名称查找回退链，粗体需要独立配置。一次读取整组，
+# 避免把注册表查询失败误判成尚未配置的字面。
+font_links="$(wine reg query "${SYSTEM_LINK_KEY}" | tr -d '\r')"
+for face in Tahoma 'Tahoma Bold' 'Segoe UI' 'Segoe UI Bold'; do
+    links="$(sed -nE "s/^[[:space:]]*$face[[:space:]]+REG_MULTI_SZ[[:space:]]+(.*)$/\1/ip" <<< "$font_links")"
+    case "$links" in
+        "$NOTO_LINK"|"$NOTO_LINK\\0"*) continue ;;
+        '') links="$NOTO_LINK" ;;
+        *) links="$NOTO_LINK\\0$links" ;;
+    esac
+    wine reg add "$SYSTEM_LINK_KEY" /v "$face" /t REG_MULTI_SZ /d "$links" /f >/dev/null
+    verified="$(wine reg query "$SYSTEM_LINK_KEY" /v "$face")"
+    grep -Fq "$links" <<< "$verified" \
+        || { echo "[DockerSW][ERROR] $face 字体回退链写入后校验失败" >&2; exit 1; }
+done
 
-case "${tahoma_links}" in
-    "${NOTO_LINK}"|"${NOTO_LINK}\\0"*) ;;
-    *) tahoma_links="${NOTO_LINK}\\0${tahoma_links}" ;;
-esac
-
-# MS Shell Dlg / MS Shell Dlg 2 是 Windows 的逻辑界面字体。只重定向这两个
-# UI 别名，并通过 Tahoma 的缺字链接补充简体中文；不要替换工程图可能显式
-# 使用的 Arial、Times New Roman、SimSun 或 Microsoft YaHei 等字体。
+# 只重定向对话框别名，不替换工程图显式指定的字体。
 wine reg add "${SUBSTITUTES_KEY}" /v 'MS Shell Dlg' /t REG_SZ /d Tahoma /f >/dev/null
 wine reg add "${SUBSTITUTES_KEY}" /v 'MS Shell Dlg 2' /t REG_SZ /d Tahoma /f >/dev/null
-wine reg add "${SYSTEM_LINK_KEY}" /v Tahoma /t REG_MULTI_SZ /d "${tahoma_links}" /f >/dev/null
 
 # 下拉框等使用 Uniscribe 的控件有独立的汉字回退设置。
 if wine reg query "${UNISCRIBE_FALLBACK_KEY}" /v "${HAN_SCRIPT_TAG}" >/dev/null 2>&1; then
@@ -53,9 +51,5 @@ else
     wine reg add "${UNISCRIBE_FALLBACK_KEY}" /v "${HAN_SCRIPT_TAG}" \
         /t REG_SZ /d 'Noto Sans CJK SC' /f >/dev/null
 fi
-
-verified_link="$(wine reg query "${SYSTEM_LINK_KEY}" /v Tahoma 2>/dev/null)"
-grep -Fq "${NOTO_LINK}" <<< "${verified_link}" \
-    || { echo '[DockerSW][ERROR] Noto 界面字体链接写入后校验失败' >&2; exit 1; }
 
 echo '[DockerSW] 已配置 Noto Sans CJK SC 作为 Windows 界面的中文缺字回退。'

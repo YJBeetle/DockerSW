@@ -135,7 +135,7 @@ GitHub Actions 通过 BuildKit secret `sw_serial` 向安装步骤传入 `SW_SERI
 
 语言资源在核心 SOLIDWORKS 安装完成后，以独立 MSI 层加入；该层同时生成对应 UTF-8 locale，并通过 `LANG`/`LC_ALL` 让 Wine 中的 SOLIDWORKS 选择该语言。同一语言镜像同时供默认版本与 `-cli` 变体复用，不会重新安装 SOLIDWORKS。语言 MSI 只在对应缓存缺失时从 ISO 读取。每个本地化 `sw-executable:*cli` 会通过 COM 核对实际界面语言，并导出一个 STEP 文件后才晋升可变 tag。
 
-基础运行时只将 `MS Shell Dlg` 与 `MS Shell Dlg 2` 归到 Tahoma，并把 Noto Sans CJK SC 放在 Tahoma 的缺字回退链首位；不会配置 `SimSun → Noto`、`Arial → Noto` 或其他工程字体替换。项目若要求工程图文字的字宽、换行和标注布局与设计环境严格一致，应在 SOLIDWORKS 启动前自行安装图纸实际使用且已合法取得的字体；缺少原字体时，任何替代字体都无法保证排版完全一致。
+基础运行时只将 `MS Shell Dlg` 与 `MS Shell Dlg 2` 归到 Tahoma，并把 Noto Sans CJK SC 放在 Tahoma、Tahoma Bold、Segoe UI 和 Segoe UI Bold 的缺字回退链首位，保留已有的其他回退项。该设置也适用于使用这些字体的图纸中缺失的字形。运行时不会配置 `SimSun → Noto`、`Arial → Noto` 或其他工程字体替换。项目若要求工程图文字的字宽、换行和标注布局与设计环境严格一致，应在 SOLIDWORKS 启动前自行安装图纸实际使用且已合法取得的字体；缺少原字体时，任何替代字体都无法保证排版完全一致。
 
 官方构建流水线从私有 Google Drive 的 `Share/Software/solidworks-fonts` 读取
 SOLIDWORKS 模板和资源使用的宋体、Segoe UI，以及导出含非英文内容的工程图 PDF 所用的

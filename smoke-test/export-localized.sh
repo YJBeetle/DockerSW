@@ -20,16 +20,14 @@ grep -Eq 'MS Shell Dlg[[:space:]]+REG_SZ[[:space:]]+Tahoma' \
         exit 1
     }
 
-tahoma_links="$(
-    wine reg query \
-        'HKLM\Software\Microsoft\Windows NT\CurrentVersion\FontLink\SystemLink' \
-        /v Tahoma
-)"
-grep -Fq 'NotoSansCJK-Regular.ttc,Noto Sans CJK SC' <<<"${tahoma_links}" || {
-    echo 'Localized image did not preserve the Noto Sans CJK SC UI fallback.' >&2
-    printf '%s\n' "${tahoma_links}" >&2
-    exit 1
-}
+font_links="$(wine reg query 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\FontLink\SystemLink')"
+noto_link='NotoSansCJK-Regular.ttc,Noto Sans CJK SC'
+for face in Tahoma 'Tahoma Bold' 'Segoe UI' 'Segoe UI Bold'; do
+    grep -Eiq "^[[:space:]]*$face[[:space:]]+REG_MULTI_SZ[[:space:]]+$noto_link" <<< "$font_links" || {
+        echo "Localized image lost the preferred Noto Sans CJK SC fallback for $face." >&2
+        exit 1
+    }
+done
 
 status_json="$(swcli daemon status --json)"
 actual_language="$(

@@ -497,7 +497,7 @@ elif program == "wineserver":
         ):
             self.assertNotIn(drawing_font, font_script)
 
-    def test_ui_font_validation_accepts_large_registry_output(self) -> None:
+    def test_ui_fonts_preserve_links_and_accept_large_registry_output(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             wine = root / "wine"
@@ -506,18 +506,34 @@ elif program == "wineserver":
                 "if [[ \"$*\" == *'/s' ]]; then\n"
                 "  echo NotoSansCJK-Regular.ttc\n"
                 "  head -c 262144 /dev/zero | tr '\\0' x\n"
-                "elif [ \"$1 $2\" = 'reg query' ]; then\n"
-                "  echo 'Tahoma REG_MULTI_SZ NotoSansCJK-Regular.ttc,Noto Sans CJK SC'\n"
+                "elif [[ $3 == *SystemLink ]]; then\n"
+                "  if [[ $2 == query ]]; then\n"
+                "    cat \"$LINKS\"\n"
+                "  else\n"
+                "    printf '    %s    REG_MULTI_SZ    %s\\r\\n' \"$5\" \"$9\" >> \"$LINKS\"\n"
+                "  fi\n"
                 "fi\n"
             )
             wine.chmod(0o755)
+            links = root / "links"
+            noto = "NotoSansCJK-Regular.ttc,Noto Sans CJK SC"
+            existing = r"simsun.ttc,SimSun\0msyh.ttc,Microsoft YaHei"
+            links.write_text(
+                f"    Tahoma    REG_MULTI_SZ    {noto}\\0{existing}\r\n"
+                f"    Segoe UI    REG_MULTI_SZ    {existing}\r\n"
+            )
             result = subprocess.run(
                 ["bash", str(RUNTIME_ROOT / "configure_ui_fonts.sh")],
-                env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}"},
+                env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "LINKS": str(links)},
                 text=True, capture_output=True, timeout=10,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("已配置 Noto Sans CJK SC", result.stdout)
+            self.assertCountEqual(links.read_text().splitlines()[2:], [
+                f"    Tahoma Bold    REG_MULTI_SZ    {noto}",
+                f"    Segoe UI    REG_MULTI_SZ    {noto}\\0{existing}",
+                f"    Segoe UI Bold    REG_MULTI_SZ    {noto}",
+            ])
 
     def test_optional_vnc_monitoring_is_owned_by_the_runtime_entrypoint(self) -> None:
         dockerfile = (RUNTIME_ROOT / "Dockerfile").read_text(
